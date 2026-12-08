@@ -88,6 +88,7 @@ struct EngineHooks {
     std::string sdDir;                    // "sdmc:/switch/acnh_power_pockets/"
     std::string version;
     Updater* updater = nullptr;           // optional: System > About > Check for updates
+    bool fromStore = false;               // installed by the Homebrew App Store: About says to update it there
     ImportedLists* lists = nullptr;       // optional: catalogue.ac lists (Catalog > Your lists)
     const ClothingIds* clothing = nullptr;
     std::string listsDir;                 // sdmc:/switch/acnh_power_pockets/lists

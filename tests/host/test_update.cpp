@@ -372,12 +372,33 @@ static void testRealPackage() {
     CHECK(recoverUpdate(w.fs, w.p, true) == REC_ROLLED_BACK); CHECK(w.allOld());
 }
 
+// Installed by the Homebrew App Store: its manifest for this package, and only this one.
+static void testStore() {
+    UpdateFs fs;
+    const std::string root = g_tmp + "/store_sd/";
+    CHECK(storeManifestPath("sdmc:/") == "sdmc:/switch/appstore/.get/packages/ACNH-Power-Pockets/manifest.install");
+    CHECK(storeManifestPath("sdmc:") == "sdmc:/switch/appstore/.get/packages/ACNH-Power-Pockets/manifest.install");
+    CHECK(!installedByStore(fs, root));                                   // no SD folders at all
+    const std::string pkgs = root + "switch/appstore/.get/packages/";
+    std::string cmd = "mkdir -p '" + pkgs + "ACNH-Power-Pockets' '" + pkgs + "ACNH-Power-Pockets-old' '" + pkgs + "Other'";
+    CHECK(system(cmd.c_str()) == 0);
+    CHECK(!installedByStore(fs, root));                                   // the package folder alone is not enough
+    writeFile(pkgs + "ACNH-Power-Pockets-old/manifest.install", "U: x\n");
+    writeFile(pkgs + "Other/manifest.install", "U: x\n");
+    CHECK(!installedByStore(fs, root));                                   // another package's manifest doesn't count
+    writeFile(pkgs + "ACNH-Power-Pockets/manifest.install", "");          // even empty
+    CHECK(installedByStore(fs, root));
+    CHECK(installedByStore(fs, g_tmp + "/store_sd"));                     // root without the final slash
+    remove((pkgs + "ACNH-Power-Pockets/manifest.install").c_str());
+    CHECK(!installedByStore(fs, root));
+}
+
 int main() {
     const char* t = getenv("PP_TMP");
     g_tmp = std::string(t ? t : "/tmp") + "/update_test";
     std::string cmd = "rm -rf '" + g_tmp + "' && mkdir -p '" + g_tmp + "'";
     if (system(cmd.c_str()) != 0) return 2;
-    testVersions(); testSha(); testRelease(); testEntries(); testUnpack(); testInstall(); testJob(); testRealPackage();
+    testVersions(); testSha(); testRelease(); testEntries(); testUnpack(); testInstall(); testJob(); testStore(); testRealPackage();
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

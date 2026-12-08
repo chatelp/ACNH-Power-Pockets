@@ -110,6 +110,12 @@ enum RecoverResult { REC_NONE, REC_PENDING_CONFIRM, REC_ROLLED_BACK, REC_FAILED 
 // At launch, before any file of the app is opened: finishes or undoes an interrupted update.
 // runningPrevious: the app was started from acnh_power_pockets_previous.nro.
 RecoverResult recoverUpdate(UpdateFs& fs, const UpdatePaths& p, bool runningPrevious);
+// The Homebrew App Store keeps the list of the files it installed for a package in
+// <SD>/switch/appstore/.get/packages/<package>/manifest.install. When that file is there, the
+// store manages this app, and the app must not update itself: one manager per install
+// (asked by the store's maintainers). `sdRoot` is the SD card root, "sdmc:/" on the console.
+std::string storeManifestPath(const std::string& sdRoot);
+bool installedByStore(UpdateFs& fs, const std::string& sdRoot);
 // Once the app is up and running after an update: forgets the old files (keeps the old .nro).
 void confirmUpdate(UpdateFs& fs, const UpdatePaths& p);
 // Removes a package that was not installed. Never touches an update being recovered.

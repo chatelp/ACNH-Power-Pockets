@@ -991,6 +991,35 @@ static void scnUpdate(const Save& s0) {
     g_arg0 = "app";
 }
 
+// Installed by the Homebrew App Store: the store updates the app, the app never does.
+static void scnUpdateStore(const Save& s0) {
+    g_scn = "update_store";
+    World w = makeWorld(g_scn, s0);
+    const std::string pkg = w.root + "/sdmc:/switch/appstore/.get/packages/ACNH-Power-Pockets/";
+    std::string cmd = "mkdir -p '" + pkg + "'";
+    CHECK(system(cmd.c_str()) == 0);
+    writeFile(pkg + "manifest.install", Bytes{ 'U', ':', ' ', 'x', '\n' });
+    g_arg0 = NRO;
+    auto untouched = [&]() {
+        CHECK(counters.nandWrites == 0 && counters.commits == 0);
+        CHECK_SAME(slurp(NAND_P), s0.pEnc); CHECK_SAME(slurp(NAND_M), s0.mEnc);
+        CHECK(net.urls.empty() && net.onlineChecks == 0 && net.socketInits == 0 && net.nextLoad.empty());
+    };
+    launch(w, "about says the store", [&]() {
+        putRelease("9.9.9", Bytes{ 'z' }, std::string(64, 'a'));          // a newer release exists, and nothing asks for it
+        idle(2); panel(P_POCKETS, P_SYSTEM); systemRow(ROW_ABOUT);
+        SEE("ACNH Power Pockets 1.4.0"); SEE("Installed from the Homebrew App Store: update it there."); NOT_SEE("Check for updates");
+        press(LEFT); press(A); idle(2);                                      // Close is the only button
+        NOT_SEE("Connect to GitHub?"); NOT_SEE("cbreezy210");
+        panel(P_SYSTEM, P_POCKETS); quitFromPanel(); }, untouched);
+    remove((pkg + "manifest.install").c_str());
+    launch(w, "without the manifest, the button is back", [&]() {
+        idle(2); panel(P_POCKETS, P_SYSTEM); systemRow(ROW_ABOUT);
+        SEE("Check for updates"); NOT_SEE("Homebrew App Store");
+        press(B); idle(2); panel(P_SYSTEM, P_POCKETS); quitFromPanel(); }, untouched);
+    g_arg0 = "app";
+}
+
 // ---- lists from catalogue.ac ----
 static int g_rxSock = -1;
 static void rxSend(const std::string& code, const std::string& body) {            // probe side: the phone
@@ -1285,6 +1314,7 @@ int main(int argc, char** argv) {
         { "turnips_read_only", scnTurnips },
         { "panels_wrap", scnPanelsWrap },
         { "update", scnUpdate },
+        { "update_store", scnUpdateStore },
         { "catalogue_lists", scnLists },
         { "bag_slots", scnBag },
         { "launch_guards", scnGuards },

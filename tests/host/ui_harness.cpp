@@ -730,6 +730,18 @@ int main(int argc, char** argv) {
         ui.shutdown();
     }
 
+    // Installed by the Homebrew App Store: no updater, About says to update it there.
+    {
+        EngineHooks hs = h;
+        hs.updater = nullptr; hs.fromStore = true;
+        Ui us; us.init(ren, sd); us.start(hs); idle(us);
+        press(us, L); press(us, DOWN, 4); press(us, A); idle(us);       // Pockets wraps to System, then About
+        shot("about-store");
+        press(us, A); idle(us);                                           // Close, the only button
+        press(us, A); idle(us);
+        us.shutdown();
+    }
+
     ui.shutdown();
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

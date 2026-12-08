@@ -1694,6 +1694,8 @@ struct Ui::Impl {
             dialogButton({ x, r.y + r.h - 72, bw, 48 }, m.buttons[i], (int)i == m.focus);
             x += bw + 16;
         }
+        if (e->fromStore)                                             // where Check for updates would be
+            text(fSmall, fit(fSmall, S::AB_STORE, r.x + r.w - 24 - (x + 8)), C::textSecond, x + 8, r.y + r.h - 72 + (48 - fontH(fSmall)) / 2);
     }
     void askUpdateCheck() {
         Modal d; d.kind = Modal::DIALOG; d.title = S::U_ASK_TITLE; d.body.push_back(S::U_ASK_B1); d.body.push_back(S::U_ASK_B2);

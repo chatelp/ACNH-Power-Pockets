@@ -484,6 +484,16 @@ InstallResult installUpdate(UpdateFs& fs, const UpdatePaths& p, const std::vecto
     return INST_ROLLED_BACK;
 }
 
+std::string storeManifestPath(const std::string& sdRoot) {
+    std::string root = sdRoot;
+    if (!root.empty() && root.back() != '/') root += '/';
+    return root + "switch/appstore/.get/packages/ACNH-Power-Pockets/manifest.install";
+}
+
+bool installedByStore(UpdateFs& fs, const std::string& sdRoot) {
+    return fs.exists(storeManifestPath(sdRoot));
+}
+
 RecoverResult recoverUpdate(UpdateFs& fs, const UpdatePaths& p, bool runningPrevious) {
     if (!fs.exists(p.journal())) return REC_NONE;
     std::vector<JournalLine> lines;

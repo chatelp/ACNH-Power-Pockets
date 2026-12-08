@@ -367,6 +367,7 @@ static const char* const AB_CREDITS[5][2] = {
     { "Font", "Varela Round (OFL 1.1)" },
 };
 static const char* const AB_NOTE       = "Not affiliated with Nintendo. Use at your own risk, offline.";
+static const char* const AB_STORE      = "Installed from the Homebrew App Store: update it there.";
 static const char* const B_CHECK       = "Check for updates";
 static const char* const B_CLOSE       = "Close";
 

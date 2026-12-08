@@ -117,7 +117,7 @@ Do this once, with a save you can afford to lose. It checks, on your console and
 
 Requirements: a Switch running Atmosphère, and Animal Crossing: New Horizons **3.0.x** (other save versions open read-only).
 
-1. Download `ACNH-Power-Pockets-v1.4.0.zip` (or whatever is newest) from the [latest release](../../releases/latest) and extract it to the root of the SD card. It creates `switch/acnh_power_pockets/`. Builds of every commit are also in the [Actions tab](../../actions) (GitHub login required).
+1. Download `ACNH-Power-Pockets-v1.4.1.zip` (or whatever is newest) from the [latest release](../../releases/latest) and extract it to the root of the SD card. It creates `switch/acnh_power_pockets/`. Builds of every commit are also in the [Actions tab](../../actions) (GitHub login required).
 2. Fully close the game: HOME › highlight Animal Crossing › **X** › Close. A suspended game overwrites your edits on its next autosave.
 3. Hold **R** while starting Animal Crossing to open the Homebrew Menu, then launch **ACNH Power Pockets**. Launching from the Album is refused: it doesn't give the app enough access.
 
@@ -144,7 +144,9 @@ From version 1.4.0, *System › About and updates › Check for updates* looks f
 - **What is replaced:** the files of the release, in `switch/acnh_power_pockets/`. Your save, backups, loadouts, favorites and your `nonstackable.txt` are not touched. The installation runs when the app closes, after the save was closed.
 - **If it goes wrong:** a failed or interrupted installation is undone, at once or at the next launch. Until the new version has started once, the old one stays next to it as `acnh_power_pockets_previous.nro`: launch that one from the Homebrew Menu to go back. Afterwards it is kept as `update/previous.nro`.
 
-It only works for the copy of the app at `switch/acnh_power_pockets/acnh_power_pockets.nro`. The Homebrew App Store doesn't know about updates made this way: it may offer the version you already have.
+It only works for the copy of the app at `switch/acnh_power_pockets/acnh_power_pockets.nro`.
+
+**Installed from the Homebrew App Store?** Then the store updates the app, and the app never updates itself: from version 1.4.1, when the store's record of the app is on the SD card (`switch/appstore/.get/packages/ACNH-Power-Pockets/manifest.install`), *About and updates* has no *Check for updates* button and says to update it in the store. One manager per install keeps the files on the SD card the way the store expects them. If you installed it from the store and want to update by hand instead, uninstall it in the store first.
 
 ### Lists from catalogue.ac
 

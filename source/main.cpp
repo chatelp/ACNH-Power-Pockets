@@ -913,7 +913,8 @@ int main(int argc, char** argv) {
     hooks.reloadLists = reloadLists;
 
     pp::UpdateService updater(updDir, hooks.version, selfPath == updPaths.nro());
-    hooks.updater = &updater;
+    hooks.fromStore = pp::installedByStore(updFs, "sdmc:/");    // the store updates it: no updater at all
+    hooks.updater = hooks.fromStore ? nullptr : &updater;
     pp::ReceiveService receiver(sdDir);
     hooks.receiver = &receiver;
     hooks.lists = &importedLists;
