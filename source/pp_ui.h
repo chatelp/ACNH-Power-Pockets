@@ -89,6 +89,12 @@ struct EngineHooks {
     std::string version;
     Updater* updater = nullptr;           // optional: System > About > Check for updates
     bool fromStore = false;               // installed by the Homebrew App Store: About says to update it there
+    // ---- Other residents of the island: shown read-only, nothing of theirs is ever written ----
+    struct Resident { int dir; std::string name; };        // dir: N of the save's VillagerN folder
+    std::vector<Resident> residents;      // every resident found, Villager0 first; fewer than 2: no choice
+    int resident = 0;                     // dir of the resident shown (0: the one the engine edits)
+    std::function<void(int dir)> selectResident;   // main.cpp shows that resident after this frame
+    bool loanUnknown = false;             // the house loan isn't this resident's: shown as a dash
     ImportedLists* lists = nullptr;       // optional: catalogue.ac lists (Catalog > Your lists)
     const ClothingIds* clothing = nullptr;
     std::string listsDir;                 // sdmc:/switch/acnh_power_pockets/lists

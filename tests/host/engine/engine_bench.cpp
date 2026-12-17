@@ -245,7 +245,7 @@ template <class Build> static void launch(const World& w, const char* label, Bui
 // ------------------------------ script helpers -----------------------------
 static const uint64_t A = HidNpadButton_A, B = HidNpadButton_B, Y = HidNpadButton_Y, L = HidNpadButton_L, R = HidNpadButton_R,
                       UP = HidNpadButton_Up, DOWN = HidNpadButton_Down, LEFT = HidNpadButton_Left, RIGHT = HidNpadButton_Right,
-                      PLUS = HidNpadButton_Plus, MINUS = HidNpadButton_Minus;
+                      PLUS = HidNpadButton_Plus, MINUS = HidNpadButton_Minus, ZL = HidNpadButton_ZL, ZR = HidNpadButton_ZR;
 enum { P_POCKETS, P_FAVS, P_CATALOG, P_MONEY, P_TURNIPS, P_LOADOUTS, P_SYSTEM };
 enum { ROW_RESTORE, ROW_SESSION, ROW_DOCTOR };
 static const int HOLD_FRAMES = 110;                             // 1.76 s of virtual time > 1.5 s
@@ -1020,6 +1020,49 @@ static void scnUpdateStore(const Save& s0) {
     g_arg0 = "app";
 }
 
+// The island's other residents: shown read-only, their files never written.
+static void scnResidents(const Save& s0) {
+    g_scn = "other_residents";
+    World w = makeWorld(g_scn, s0);
+    auto putName = [](Bytes& b, const char* n) {
+        for (int i = 0; i < 10; i++) { uint16_t ch = i < (int)strlen(n) ? (uint8_t)n[i] : 0; b[0xC268 + 2 * i] = ch & 0xFF; b[0xC268 + 2 * i + 1] = ch >> 8; }
+    };
+    Bytes p1 = s0.pPlain;                                    // Villager1: Marie, a golden axe in slot 1
+    putName(p1, "Marie");
+    rec(&p1[POCKETS], 1, ID_GAXE, 0, 0, 0, 0);
+    CryptACNH(s0.pHdr.data(), p1.data(), p1.size());         // encrypt again (CTR: the same operation)
+    std::string cmd = "mkdir -p '" + w.root + "/nand/Villager1' '" + w.root + "/nand/Villager2'";
+    CHECK(system(cmd.c_str()) == 0);
+    writeFile(w.root + "/nand/Villager1/personal.dat", p1);
+    writeFile(w.root + "/nand/Villager1/personalHeader.dat", s0.pHdr);
+    writeFile(w.root + "/nand/Villager2/personal.dat", s0.pEnc);   // no header: not a resident the app can read
+    auto villager1Same = [&]() { CHECK_SAME(slurp("nand/Villager1/personal.dat"), p1); CHECK_SAME(slurp("nand/Villager1/personalHeader.dat"), s0.pHdr); };
+    launch(w, "view, nothing written", [&]() {
+        idle(2); SEE("20 slots");
+        press(ZR); idle(2);
+        SEE("Marie's pockets: view only for now"); SEE("golden axe");
+        press(Y); idle(2); SEE("Holding: golden axe");                 // taking an item copies it into the hand: allowed
+        press(DOWN); press(Y); idle(2); SEE("Only "); press(A); idle(2); // placing it here is an edit: refused
+        panel(P_POCKETS, P_MONEY); SEE("House loan"); SEE("house loan is known");
+        panel(P_MONEY, P_SYSTEM);
+        systemRow(ROW_RESTORE); SEE("Not available right now"); press(A); idle(2);
+        probe([&]() { CHECK(counters.nandWrites == 0 && counters.commits == 0 && counters.sdCreates == 0); });
+        panel(P_SYSTEM, P_POCKETS);
+        press(ZL); idle(2); NOT_SEE("view only");                      // back to the first resident (wraps)
+        quitFromPanel(); },
+        [&]() { CHECK(counters.nandWrites == 0 && counters.commits == 0);
+                CHECK_SAME(slurp(NAND_P), s0.pEnc); CHECK_SAME(slurp(NAND_M), s0.mEnc); villager1Same(); });
+    launch(w, "edit the first resident after viewing", [&]() {
+        static Model m; m = s0.model;
+        idle(2); press(ZR); idle(2); SEE("view only"); press(ZR); idle(2); NOT_SEE("view only");
+        placeTicket(m, 5);
+        press(ZR); idle(2); SEE("before switching resident"); NOT_SEE("view only");   // pending changes: no switch
+        applyFromPanel(); SEE("Changes applied");
+        probe([&, mo = m]() { Bytes eP = s0.pPlain, eM = s0.mPlain; expectApply(eP, eM, mo); CHECK_SAME(nandPlainP(s0), eP); });
+        quitFromPanel(); },
+        [&]() { villager1Same(); CHECK(!fileThere("nand/Villager2/personalHeader.dat")); });
+}
+
 // ---- lists from catalogue.ac ----
 static int g_rxSock = -1;
 static void rxSend(const std::string& code, const std::string& body) {            // probe side: the phone
@@ -1315,6 +1358,7 @@ int main(int argc, char** argv) {
         { "panels_wrap", scnPanelsWrap },
         { "update", scnUpdate },
         { "update_store", scnUpdateStore },
+        { "other_residents", scnResidents },
         { "catalogue_lists", scnLists },
         { "bag_slots", scnBag },
         { "launch_guards", scnGuards },

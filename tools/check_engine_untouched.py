@@ -77,7 +77,7 @@ checks = [
     ("fsFsCommit call sites", r"fsFsCommit\(", None),
     ("fsFileWrite call sites", r"fsFileWrite\(", None),
     ("fsFsOpenFile with FsOpenMode_Write", r"FsOpenMode_Write", None),
-    ("CryptACNH call sites (+2 allowed: backup check decrypts 2 malloc'd copies)", r"CryptACNH\(", 2),
+    ("CryptACNH call sites (+3 allowed: backup check decrypts 2 malloc'd copies, the resident view 1 read-only copy)", r"CryptACNH\(", 3),
     ("applyEdit call sites (+4 allowed: finalizeBuffers pre-applies the 4 values in RAM before hashing)", r"applyEdit\(", 4),
 ]
 for label, pat, extra in checks:
@@ -85,6 +85,13 @@ for label, pat, extra in checks:
     ok = c == u + (extra or 0)
     failed |= not ok
     print(f"[{'OK ' if ok else 'FAIL'}] {label}: upstream {u}, now {c}")
+
+# The other residents are shown read-only: their buffer never reaches anything that writes.
+WRITERS = ("writeNand", "doSave(", "applyEdit(", "backupToSd(", "fsFileWrite(", "wrFile(", "fwrite(")
+bad = [n for n, line in enumerate(cur.split("\n"), 1) if "viewP" in line and any(w in line for w in WRITERS)]
+ok = not bad and "Villager%d" in cur and cur.count("FsOpenMode_Write") == count(up, r"FsOpenMode_Write")
+failed |= not ok
+print(f"[{'OK ' if ok else 'FAIL'}] other residents' buffer (viewP) never passed to a writer{': lines ' + str(bad) if bad else ''}")
 
 calls = count(cur, r"\bdoSave\(\);")
 ok = calls == 1

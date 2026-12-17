@@ -317,6 +317,13 @@ static const char* const FATAL_HINT1   = "Fully close Animal Crossing (HOME > X 
 static const char* const FATAL_HINT2   = "through the game: hold R while starting Animal Crossing.";
 static const char* const NO_ITEMS_BANNER = "items.txt is missing: no item names (IDs shown) and no 1/slot protection.";
 static const char* const RO_BANNER     = "Unsupported save version: read-only.";
+static const char* const RO_RESIDENT_FMT = "%s's pockets: view only for now \xC2\xB7 ZL / ZR: another resident";
+static const char* const E_RO_RESIDENT_FMT = "Only %s's pockets and Bells can be changed for now. ZL / ZR on Pockets shows another resident.";
+static const char* const BLOCKED_VIEW  = "Blocked: viewing another resident";
+static const char* const T_RESIDENT_PENDING = "Apply or discard your changes before switching resident";
+static const char* const LOAN_FIRST_FMT = "Only %s's house loan is known";
+static const char* const H_RESIDENT    = "Resident";
+static const char* const DASH          = "\xE2\x80\x94";
 
 // Turnips (Stalk Market, read-only)
 static const char* const TN_BANNER       = "Stalk Market \xC2\xB7 read from your save, nothing is written";

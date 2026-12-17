@@ -223,9 +223,24 @@ struct Ui::Impl {
         if (single(hand.id)) return itemName(hand.id) + " (" + S::BADGE_SINGLE + ")";
         return fmt("%s %s%d", itemName(hand.id).c_str(), S::TIMES, hand.qty);
     }
+    // ---- Other residents (read-only view) ----
+    bool viewingOther() const { return e->resident != 0; }
+    std::string residentName(int dir) const {
+        for (const auto& r : e->residents) if (r.dir == dir) return r.name.empty() ? fmt("Resident %d", dir + 1) : r.name;
+        return fmt("Resident %d", dir + 1);
+    }
+    std::string roError() const { return viewingOther() ? fmt(S::E_RO_RESIDENT_FMT, residentName(0).c_str()) : std::string(S::E_RO); }
+    void switchResident(int step) {
+        const int n = (int)e->residents.size();
+        if (n < 2 || !e->selectResident) return;
+        if (pending() > 0) { setToast(T_WARN, S::T_RESIDENT_PENDING); return; }
+        int at = 0;
+        for (int i = 0; i < n; i++) if (e->residents[i].dir == e->resident) at = i;
+        e->selectResident(e->residents[(at + step + n) % n].dir);
+    }
     bool canEdit() {
         if (!ready()) return false;
-        if (!e->editSupported) { showError(S::E_RO); return false; }
+        if (!e->editSupported) { showError(roError()); return false; }
         if (tainted) { showError(S::E_TAINTED); return false; }
         return true;
     }
@@ -436,7 +451,11 @@ struct Ui::Impl {
     }
     // Degraded-mode banner (items.txt missing / read-only) takes precedence.
     bool degradedBanner() {
-        if (!e->editSupported) { contextBanner(S::RO_BANNER, "", true); return true; }
+        if (!e->editSupported) {
+            if (viewingOther()) contextBanner(fmt(S::RO_RESIDENT_FMT, residentName(e->resident).c_str()), "", true);
+            else contextBanner(S::RO_BANNER, "", true);
+            return true;
+        }
         if (hashStale()) { contextBanner(S::STALE_BANNER, "", true); return true; }
         if (!itemsLoaded()) { contextBanner(S::NO_ITEMS_BANNER, "", true); return true; }
         return false;
@@ -480,7 +499,8 @@ struct Ui::Impl {
         const Pockets& p = e->pockets;
         if (!degradedBanner()) {
             int changed = pendingPockets(base, p);
-            contextBanner(fmt("%d slots \xC2\xB7 %d used \xC2\xB7 %d changed", p.count, countItems(p), changed),
+            std::string who = e->residents.size() > 1 ? residentName(e->resident) + S::DOT : std::string();
+            contextBanner(who + fmt("%d slots \xC2\xB7 %d used \xC2\xB7 %d changed", p.count, countItems(p), changed),
                           hand.valid ? "Y places in the next empty slot" : "Take an item in Favorites or Catalog (R)");
         }
         int f = focus[P_POCKETS];
@@ -538,6 +558,7 @@ struct Ui::Impl {
     void pocketsInput(uint64_t down, uint64_t nav) {
         int& f = focus[P_POCKETS];
         if (f >= e->pockets.count) f = 0;
+        if (down & (HidNpadButton_ZL | HidNpadButton_ZR)) { switchResident((down & HidNpadButton_ZR) ? 1 : -1); return; }
         int col = f / 10, row = f % 10;
         if ((nav & HidNpadButton_AnyUp) && row > 0) { f--; dirty = true; }
         if ((nav & HidNpadButton_AnyDown) && row < 9) { f++; dirty = true; }
@@ -1230,13 +1251,14 @@ struct Ui::Impl {
             SDL_Color ink = foc ? C::selectInk : C::textPrimary;
             text(fBody, S::VAL_NAME[i], ink, r.x + 32, r.y + 6);
             bool warnW = i == 0 && e->vals[0] > WALLET_GAME_MAX;
-            std::string sub = fmt("0 \xE2\x80\x93 %s", formatThousands(valMax(i)).c_str());
+            const bool unknown = i == 3 && e->loanUnknown;
+            std::string sub = unknown ? fmt(S::LOAN_FIRST_FMT, residentName(0).c_str()) : fmt("0 \xE2\x80\x93 %s", formatThousands(valMax(i)).c_str());
             int sx = r.x + 32;
             if (warnW) {
                 if (icons) { icon(IC_WARN, sx, r.y + 38); sx += 28; }
                 text(fSmall, S::WALLET_WARN, foc ? C::selectInk : C::warnInk, sx, r.y + 36);
             } else text(fSmall, sub, foc ? C::selectInk : C::textSecond, sx, r.y + 36);
-            std::string v = formatThousands(e->vals[i]);
+            std::string v = unknown ? std::string(S::DASH) : formatThousands(e->vals[i]);
             if (mod) v = formatThousands(base.vals[i]) + S::ARROW + v;
             textR(fBody, v, foc ? C::selectInk : (mod ? C::modifiedInk : C::textPrimary), r.x + r.w - 28, r.y + (DROW_H - fontH(fBody)) / 2);
         }
@@ -1564,7 +1586,7 @@ struct Ui::Impl {
     // Why a NAND action is blocked right now (empty = allowed). Invariants I5-I7, I9.
     std::string blockedReason(int row) {
         int n = pending();
-        if (!e->editSupported) return S::BLOCKED_RO;
+        if (!e->editSupported) return viewingOther() ? S::BLOCKED_VIEW : S::BLOCKED_RO;
         if (tainted) return S::BLOCKED_TAINT;
         if (n > 0) return fmt(S::BLOCKED_FMT, n, plural(n));
         if (row == SR_RESTORE && !backupTrusted) return S::BLOCKED_TRUST;
@@ -2024,7 +2046,7 @@ struct Ui::Impl {
         run();
     }
     void startApply(bool quitAfter) {
-        if (!e->editSupported) { showError(S::E_RO); return; }
+        if (!e->editSupported) { showError(roError()); return; }
         if (tainted) { showError(S::E_TAINTED); return; }
         if (pending() == 0) return;
         withWait([this, quitAfter]() {
@@ -2314,6 +2336,10 @@ struct Ui::Impl {
             left.push_back({ "A", true, S::H_ACTIONS, panel == P_TURNIPS, false });
             left.push_back({ "Y", true, y, yOff, false });
             left.push_back({ "B", true, S::H_BACK, true, false });
+            if (panel == P_POCKETS && e->residents.size() > 1) {
+                left.push_back({ "ZL", false, "", false, false });
+                left.push_back({ "ZR", false, S::H_RESIDENT, false, false });
+            }
             if (panel == P_CATALOG) {
                 left.push_back({ "X", true, S::H_SEARCH, !itemsLoaded(), false });
                 left.push_back({ "ZL", false, "", !typesOn(), false });
@@ -2551,6 +2577,10 @@ void Ui::splash() {
 }
 
 void Ui::start(EngineHooks& e) {
+    // Also called again to show another resident (no pending changes then): start clean.
+    d_->modals.clear();
+    d_->infoValid = false;
+    if (d_->focus[P_POCKETS] >= e.pockets.count) d_->focus[P_POCKETS] = 0;
     d_->e = &e;
     d_->sessionWritten = e.sessionBackupKept;
     if (d_->ready()) snapshotBase(d_->base, e.pockets, e.vals);

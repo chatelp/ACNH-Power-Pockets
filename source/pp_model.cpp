@@ -32,6 +32,27 @@ bool validSlot(int slot) { return slot >= 1 && slot <= SLOT_COUNT; }
 bool validPlaceId(uint16_t id) { return id <= ID_MAX_VALID; }
 int slotsFromBagCount(uint32_t n) { return n == 0 ? 20 : n == 10 ? 30 : n == 20 ? 40 : 20; }
 
+std::string playerName(const uint8_t* p, size_t size) {
+    std::string out;
+    if (!p || size < PLAYER_NAME_OFF_30 + PLAYER_NAME_CHARS * 2) return out;
+    const uint8_t* s = p + PLAYER_NAME_OFF_30;
+    for (int i = 0; i < PLAYER_NAME_CHARS; i++) {
+        uint32_t c = (uint32_t)s[2 * i] | ((uint32_t)s[2 * i + 1] << 8);
+        if (c == 0) break;
+        if (c >= 0xD800 && c <= 0xDBFF && i + 1 < PLAYER_NAME_CHARS) {               // surrogate pair
+            uint32_t lo = (uint32_t)s[2 * i + 2] | ((uint32_t)s[2 * i + 3] << 8);
+            if (lo >= 0xDC00 && lo <= 0xDFFF) { c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00); i++; }
+            else continue;
+        } else if (c >= 0xD800 && c <= 0xDFFF) continue;                               // lone surrogate
+        if (c < 0x20 || (c >= 0x7F && c < 0xA0)) continue;                             // control characters
+        if (c < 0x80) out += (char)c;
+        else if (c < 0x800) { out += (char)(0xC0 | (c >> 6)); out += (char)(0x80 | (c & 0x3F)); }
+        else if (c < 0x10000) { out += (char)(0xE0 | (c >> 12)); out += (char)(0x80 | ((c >> 6) & 0x3F)); out += (char)(0x80 | (c & 0x3F)); }
+        else { out += (char)(0xF0 | (c >> 18)); out += (char)(0x80 | ((c >> 12) & 0x3F)); out += (char)(0x80 | ((c >> 6) & 0x3F)); out += (char)(0x80 | (c & 0x3F)); }
+    }
+    return out;
+}
+
 static const uint8_t EMPTY_REC[REC_SIZE] = { 0xFE, 0xFF, 0, 0, 0, 0, 0, 0 };
 
 SlotRec readSlot(const Pockets& pk, int slot) {

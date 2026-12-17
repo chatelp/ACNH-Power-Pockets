@@ -74,6 +74,13 @@ static const uint32_t BAG_COUNT_OFF_30 = 0x37C90;
 // Usable slots from the bag counter: 20, 30 or 40; 20 for any other value.
 int slotsFromBagCount(uint32_t bagCount);
 
+// The player's name in a DECRYPTED personal.dat: NHSE PersonalId (0x110 + 0xC138) + 0x20,
+// 10 UTF-16LE characters. Read only, to tell the island's residents apart. UTF-8, "" if the
+// buffer is too small or the name is empty; control characters are dropped.
+static const uint32_t PLAYER_NAME_OFF_30 = 0xC268;
+static const int PLAYER_NAME_CHARS = 10;
+std::string playerName(const uint8_t* personal, size_t size);
+
 struct Pockets {
     uint8_t* main = nullptr;           // slots 1..20
     uint8_t* bag = nullptr;            // slots 21..40 (nullptr when count is 20)

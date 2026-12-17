@@ -930,11 +930,70 @@ int main(int argc, char** argv) {
         hooks.startupWarn = true;
     } else pp::discardDownload(updFs, updPaths);              // a package left by a crash
 
+    // --- Power Pockets: the island's other residents, READ-ONLY. Their personal.dat is read
+    // and decrypted into a buffer of its own that nothing ever writes back; the engine above
+    // keeps reading and writing Villager0 only. Viewing one uses the UI's read-only mode.
+    auto readResident = [&](int dir, std::vector<uint8_t>& out, size_t decryptBytes) -> bool {   // 0: decrypt all
+        char pPath[40], hPath[48];
+        snprintf(pPath, sizeof pPath, "/Villager%d/personal.dat", dir);
+        snprintf(hPath, sizeof hPath, "/Villager%d/personalHeader.dat", dir);
+        size_t sz = 0, hsz = 0;
+        uint8_t* p = readSaveFile(&fs, pPath, sz);
+        uint8_t* h = p ? readSaveFile(&fs, hPath, hsz) : nullptr;
+        const bool ok = p && h && sz == pSz && hsz == pHdrSz;
+        if (ok) { out.assign(p, p + sz); CryptACNH(h, out.data(), decryptBytes && decryptBytes < sz ? decryptBytes : sz); }
+        if (p) free(p);
+        if (h) free(h);
+        return ok;
+    };
+    if (editSupported) {
+        hooks.residents.push_back({ 0, pp::playerName(personal, pSz) });
+        for (int dir = 1; dir <= 7; dir++) {                     // the name is near the start: decrypt only that much
+            std::vector<uint8_t> head;
+            if (readResident(dir, head, pp::PLAYER_NAME_OFF_30 + 64)) hooks.residents.push_back({ dir, pp::playerName(head.data(), head.size()) });
+        }
+    }
+    std::vector<uint8_t> viewP;                                   // decrypted personal.dat of the resident shown
+    uint32_t viewVals[4] = { 0, 0, 0, 0 };
+    pp::EngineHooks viewHooks;
+    int wantResident = -1;
+    hooks.selectResident = [&](int dir) { wantResident = dir; };
+    auto showResident = [&](int dir) {
+        if (dir == 0) { ui.start(hooks); return; }
+        if (!readResident(dir, viewP, 0)) return;
+        viewHooks = hooks;                                        // same items, favorites, lists, turnips, clock
+        viewHooks.editSupported = false;                          // read-only mode: no edit, Apply, restore or Doctor
+        viewHooks.apply = []() { return pp::ER_OTHER; };          // and nothing to call even if asked
+        viewHooks.restore = []() { return pp::ER_OTHER; };
+        viewHooks.doctor = []() { return pp::ER_OTHER; };
+        viewHooks.writeSessionBackup = []() { return false; };
+        viewHooks.sessionToBackup = []() { return false; };
+        viewHooks.resident = dir;
+        viewHooks.loanUnknown = true;                             // house 0's loan is the first resident's (upstream)
+        viewHooks.startupNote.clear();
+        uint8_t* v = viewP.data();
+        const int slots = pp::slotsFromBagCount(LE32(v + pp::BAG_COUNT_OFF_30));
+        viewHooks.pockets = slots > pp::SLOT_COUNT ? pp::Pockets(v + POCKETS_BASE, v + pp::BAG_OFF_30, slots) : pp::Pockets(v + POCKETS_BASE);
+        viewVals[0] = DecInt(LE32(v + WALLET_OFF), v[WALLET_OFF+6], LE16(v + WALLET_OFF + 4));
+        viewVals[1] = DecInt(LE32(v + BANK_OFF), v[BANK_OFF+6], LE16(v + BANK_OFF + 4));
+        viewVals[2] = DecInt(LE32(v + MILES_OFF), v[MILES_OFF+6], LE16(v + MILES_OFF + 4));
+        viewVals[3] = 0;
+        viewHooks.vals = viewVals;
+        viewHooks.info = [&](pp::InfoData& d) {
+            hooks.info(d);
+            d.pRegCount = HASH_PN;
+            d.pRegOk = pp::regionsHashOk(viewP.data(), viewP.size(), HASH_P, HASH_PN, Murmur3Hash);
+        };
+        ui.start(viewHooks);
+    };
+
     ui.start(hooks);
+    hooks.startupNote.clear();                                    // shown once, not again when coming back to Villager0
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 k = padGetButtonsDown(&pad); u64 held = padGetButtons(&pad);
         if (!ui.frame(k, held)) break;
+        if (wantResident >= 0) { const int dir = wantResident; wantResident = -1; showResident(dir); }
     }
 
     const bool installUpdateNow = ui.installRequested() && updater.state() == pp::UPD_READY;

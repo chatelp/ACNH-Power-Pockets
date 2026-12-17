@@ -753,6 +753,34 @@ static void testGlyphsMatchTool() {
     printf("    %d items, %d with a picture, %d in their color\n", rows, g.recognized(), g.colored());
 }
 
+static void testPlayerName() {
+    printf("player names (other residents)\n");
+    std::vector<uint8_t> buf(PLAYER_NAME_OFF_30 + 40, 0);
+    auto put = [&](const std::vector<uint16_t>& u) {
+        memset(&buf[PLAYER_NAME_OFF_30], 0, 40);
+        for (size_t i = 0; i < u.size(); i++) { buf[PLAYER_NAME_OFF_30 + 2 * i] = (uint8_t)(u[i] & 0xFF); buf[PLAYER_NAME_OFF_30 + 2 * i + 1] = (uint8_t)(u[i] >> 8); }
+    };
+    put({ 'P', 'i', 'e', 'r', 'r', 'e' });
+    CHECK(playerName(buf.data(), buf.size()) == "Pierre");
+    put({ 'Z', 0xE9, 'l', 'i', 'e' });                                           // Zélie
+    CHECK(playerName(buf.data(), buf.size()) == "Z\xC3\xA9lie");
+    put({ 0x3086, 0x304D });                                                     // ゆき
+    CHECK(playerName(buf.data(), buf.size()) == "\xE3\x82\x86\xE3\x81\x8D");
+    put({ 'A', 0xD83D, 0xDE00, 'B' });                                           // A😀B
+    CHECK(playerName(buf.data(), buf.size()) == "A\xF0\x9F\x98\x80" "B");
+    put({ 'A', 0xDE00, 'B', 0xD83D });                                           // lone surrogates dropped
+    CHECK(playerName(buf.data(), buf.size()) == "AB");
+    put({ 'A', 0x0A, 'B', 0x7F, 'C', 0x85 });                                    // control characters dropped
+    CHECK(playerName(buf.data(), buf.size()) == "ABC");
+    put({ '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' });                   // 10 characters, no terminator
+    buf[PLAYER_NAME_OFF_30 + 20] = 'X';                                          // the next byte is not part of it
+    CHECK(playerName(buf.data(), buf.size()) == "0123456789");
+    put({});
+    CHECK(playerName(buf.data(), buf.size()).empty());
+    CHECK(playerName(buf.data(), PLAYER_NAME_OFF_30 + 19).empty());              // too small
+    CHECK(playerName(nullptr, 0).empty());
+}
+
 int main() {
     char tmpl[] = "/tmp/pp_test_XXXXXX";
     const char* t = getenv("PP_TMP");
@@ -777,6 +805,7 @@ int main() {
     testBackupCheck();
     testFuzzParsers();
     testCollections();
+    testPlayerName();
 
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

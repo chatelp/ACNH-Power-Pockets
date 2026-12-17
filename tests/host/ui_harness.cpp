@@ -730,6 +730,28 @@ int main(int argc, char** argv) {
         ui.shutdown();
     }
 
+    // The island's other residents: the first one with ZL / ZR in the help bar, another one read-only.
+    {
+        EngineHooks h0 = h;
+        h0.residents = { { 0, "Pierre" }, { 1, "Marie" }, { 3, "" } };
+        int asked = -1;
+        h0.selectResident = [&](int dir) { asked = dir; };
+        Ui u0; u0.init(ren, sd); u0.start(h0); idle(u0);
+        shot("residents-first");
+        press(u0, ZR); idle(u0);
+        CHECK(asked == 1);
+        EngineHooks hv = h0;
+        hv.resident = 1; hv.editSupported = false; hv.loanUnknown = true;
+        u0.start(hv); idle(u0);
+        shot("residents-view");
+        press(u0, R, 3); idle(u0);                                    // Bells & Miles
+        shot("residents-view-money");
+        press(u0, L, 3); idle(u0);
+        asked = -1; press(u0, ZR); idle(u0); CHECK(asked == 3);
+        asked = -1; press(u0, ZL); idle(u0); CHECK(asked == 0);
+        u0.shutdown();
+    }
+
     // Installed by the Homebrew App Store: no updater, About says to update it there.
     {
         EngineHooks hs = h;
