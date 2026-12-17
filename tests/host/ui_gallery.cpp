@@ -128,6 +128,8 @@ int main(int argc, char** argv) {
         int percent() override { return 0; }
         UpdateError error() override { return UE_NONE; }
         const ReleaseInfo& release() override { return rel; }
+        bool testChannel() override { return false; }
+        void setTestChannel(bool) override {}
     } upd;
     h.updater = &upd;
     h.apply = [&]() { applied = true; return ER_OK; };

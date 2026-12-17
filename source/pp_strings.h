@@ -375,6 +375,16 @@ static const char* const AB_CREDITS[5][2] = {
 };
 static const char* const AB_NOTE       = "Not affiliated with Nintendo. Use at your own risk, offline.";
 static const char* const AB_STORE      = "Installed from the Homebrew App Store: update it there.";
+static const char* const AB_TESTING    = "Test builds channel (Developer)";
+static const char* const DEV_TITLE     = "Developer";
+static const char* const DEV_TEST_ON   = "Test builds: On";
+static const char* const DEV_TEST_OFF  = "Test builds: Off";
+static const char* const DEV_CHECK     = "Check for a build";
+static const char* const DEV_REPORT    = "Write report";
+static const char* const T_DEV_REPORT  = "Report written to dev_report.txt";
+static const char* const T_DEV_REPORT_FAIL = "The report couldn't be written to the SD card";
+static const char* const T_DEV_TEST_ON = "Test builds on: Check now looks in the test repository";
+static const char* const T_DEV_TEST_OFF = "Test builds off: back to public releases";
 static const char* const B_CHECK       = "Check for updates";
 static const char* const B_CLOSE       = "Close";
 

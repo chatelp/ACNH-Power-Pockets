@@ -4,6 +4,7 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 
 #include <dirent.h>
@@ -18,7 +19,10 @@ namespace pp {
 #define UPDATE_REPO_STR "chatelp/ACNH-Power-Pockets"
 #endif
 const char* const UPDATE_API_URL = "https://api.github.com/repos/" UPDATE_REPO_STR "/releases/latest";
-static const char* const DOWNLOAD_BASE = "https://github.com/" UPDATE_REPO_STR "/releases/download/";
+#ifndef TEST_REPO_STR
+#define TEST_REPO_STR "chatelp/ACNH-Power-Pockets-test"
+#endif
+const char* const TEST_REPO = TEST_REPO_STR;
 static const char* const ZIP_PREFIX = "switch/acnh_power_pockets/";
 static const char* const NRO_NAME = "acnh_power_pockets.nro";
 static const char* const KEEP_IF_PRESENT = "nonstackable.txt";   // the user may have edited it
@@ -150,7 +154,28 @@ std::vector<std::string> highlightsOf(const std::string& body) {
 }
 } // namespace
 
-ReleaseResult parseRelease(const std::string& json, ReleaseInfo& out) {
+UpdateChannel publicChannel() { UpdateChannel c; c.repo = UPDATE_REPO_STR; return c; }
+UpdateChannel testChannel(const std::string& commit) { UpdateChannel c; c.repo = TEST_REPO; c.test = true; c.commit = commit; return c; }
+std::string releaseApiUrl(const UpdateChannel& ch) { return "https://api.github.com/repos/" + ch.repo + "/releases/latest"; }
+
+static bool isTestTag(const std::string& t) {                  // "test-" then 1 to 6 digits
+    if (t.compare(0, 5, "test-") != 0 || t.size() < 6 || t.size() > 11) return false;
+    for (size_t i = 5; i < t.size(); i++) if (t[i] < '0' || t[i] > '9') return false;
+    return true;
+}
+// "test-12 (4052818)" -> "4052818": 7 to 40 lowercase hex digits between the parentheses.
+static std::string commitOfName(const std::string& name, const std::string& tag) {
+    const std::string head = tag + " (";
+    if (name.compare(0, head.size(), head) != 0 || name.back() != ')') return std::string();
+    std::string c = name.substr(head.size(), name.size() - head.size() - 1);
+    if (c.size() < 7 || c.size() > 40) return std::string();
+    for (char ch : c) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return std::string();
+    return c;
+}
+
+ReleaseResult parseRelease(const std::string& json, ReleaseInfo& out) { return parseRelease(json, out, publicChannel()); }
+
+ReleaseResult parseRelease(const std::string& json, ReleaseInfo& out, const UpdateChannel& ch) {
     out = ReleaseInfo();
     Json j;
     JsonParser p(json);
@@ -158,8 +183,15 @@ ReleaseResult parseRelease(const std::string& json, ReleaseInfo& out) {
     const Json *pre = j.get("prerelease"), *draft = j.get("draft"), *assets = j.get("assets");
     if (!pre || pre->type != Json::BOOL || pre->b || !draft || draft->type != Json::BOOL || draft->b) return REL_NOT_STABLE;
     const std::string tag = j.str("tag_name");
-    if (tag.empty() || tag[0] != 'v' || !parseVersion(tag).ok) return REL_BAD_VERSION;
-    out.version = tag.substr(1);
+    if (ch.test) {
+        if (!isTestTag(tag)) return REL_BAD_VERSION;
+        out.commit = commitOfName(j.str("name"), tag);
+        if (out.commit.empty()) return REL_BAD_VERSION;
+        out.version = tag;
+    } else {
+        if (tag.empty() || tag[0] != 'v' || !parseVersion(tag).ok) return REL_BAD_VERSION;
+        out.version = tag.substr(1);
+    }
     if (!assets || assets->type != Json::ARR) return REL_NO_PACKAGE;
     const std::string want = "ACNH-Power-Pockets-" + tag + ".zip";
     const Json* pkg = nullptr;
@@ -167,7 +199,7 @@ ReleaseResult parseRelease(const std::string& json, ReleaseInfo& out) {
     if (!pkg) return REL_NO_PACKAGE;
     out.url = pkg->str("browser_download_url");
     const Json* size = pkg->get("size");
-    if (out.url != DOWNLOAD_BASE + tag + "/" + want) return REL_NO_PACKAGE;
+    if (out.url != "https://github.com/" + ch.repo + "/releases/download/" + tag + "/" + want) return REL_NO_PACKAGE;
     if (!size || size->type != Json::NUM || !(size->n >= 1) || size->n > (double)UPDATE_ZIP_MAX) return REL_NO_PACKAGE;
     out.size = (long)size->n;
     const std::string digest = pkg->str("digest");
@@ -540,14 +572,39 @@ void UpdateJob::fail(NetError e) {
     }
 }
 
+bool readTestChannel(UpdateFs& fs, const std::string& sdDir) {
+    FILE* f = fs.open(sdDir + "dev_channel.txt", "rb");
+    if (!f) return false;
+    char b[16] = { 0 };
+    size_t n = fread(b, 1, sizeof b - 1, f);
+    fclose(f);
+    return n >= 4 && memcmp(b, "test", 4) == 0;
+}
+bool writeTestChannel(UpdateFs& fs, const std::string& sdDir, bool on) {
+    const std::string path = sdDir + "dev_channel.txt";
+    if (!on) return fs.remove(path);
+    FILE* f = fs.open(path, "wb");
+    if (!f) return false;
+    const bool ok = fwrite("test\n", 1, 5, f) == 5;
+    return fclose(f) == 0 && ok;
+}
+
 void UpdateJob::runCheck() {
     std::string body;
-    NetError e = net_.get(UPDATE_API_URL, UPDATE_JSON_MAX,
+    NetError e = net_.get(releaseApiUrl(channel_), UPDATE_JSON_MAX,
                           [&](const uint8_t* d, size_t n) { body.append((const char*)d, n); return body.size() <= UPDATE_JSON_MAX; },
                           [this]() { return cancel_.load(); });
     if (e != NET_OK || cancel_) { fail(e); return; }
     ReleaseInfo r;
-    ReleaseResult rr = parseRelease(body, r);
+    ReleaseResult rr = parseRelease(body, r, channel_);
+    if (channel_.test) {                                 // a test build: any other commit is worth installing
+        if (rr != REL_OK) { finish(UPD_FAILED, UE_RELEASE); return; }
+        rel_ = r;
+        const size_t n = std::min(r.commit.size(), channel_.commit.size());   // short or full hashes
+        const bool same = n >= 7 && r.commit.compare(0, n, channel_.commit, 0, n) == 0;
+        finish(same ? UPD_UP_TO_DATE : UPD_AVAILABLE);
+        return;
+    }
     const Version mine = parseVersion(version_), theirs = parseVersion(r.version);
     // Not newer: nothing else in the answer matters (an old release may have no digest).
     if (mine.ok && theirs.ok && compareVersions(theirs, mine) <= 0) { rel_ = r; finish(UPD_UP_TO_DATE); return; }

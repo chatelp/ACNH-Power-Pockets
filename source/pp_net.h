@@ -26,8 +26,10 @@ public:
 // Runs UpdateJob on a worker thread; the UI polls it once per frame.
 class UpdateService : public Updater {
 public:
-    UpdateService(const std::string& sdDir, const std::string& version, bool rightPlace)
-        : paths_(sdDir), job_(net_, fs_, sdDir, version), rightPlace_(rightPlace) {}
+    UpdateService(const std::string& sdDir, const std::string& version, const std::string& commit, bool rightPlace)
+        : sdDir_(sdDir), commit_(commit), paths_(sdDir), job_(net_, fs_, sdDir, version), rightPlace_(rightPlace) {
+        if (readTestChannel(fs_, sdDir_)) job_.setChannel(pp::testChannel(commit_));
+    }
     ~UpdateService() override { stop(); }
     bool online() override;
     bool canInstall() override { return rightPlace_; }
@@ -39,11 +41,18 @@ public:
     int percent() override { return job_.percent(); }
     UpdateError error() override { return job_.error(); }
     const ReleaseInfo& release() override { return job_.release(); }
+    bool testChannel() override { return job_.channel().test; }
+    void setTestChannel(bool on) override {
+        stop();
+        writeTestChannel(fs_, sdDir_, on);
+        job_.setChannel(on ? pp::testChannel(commit_) : publicChannel());
+    }
     const std::vector<std::string>& files() const { return job_.files(); }
     void stop();                                         // cancels and waits for the worker
 private:
     void start(UpdateState s);
     static void entry(void* self);
+    std::string sdDir_, commit_;
     CurlClient net_;
     UpdateFs fs_;
     UpdatePaths paths_;

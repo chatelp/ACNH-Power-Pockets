@@ -912,7 +912,11 @@ int main(int argc, char** argv) {
     hooks.keyboard = [](const char* guide, const char* initial) { return showKeyboard(guide, initial); };
     hooks.reloadLists = reloadLists;
 
-    pp::UpdateService updater(updDir, hooks.version, selfPath == updPaths.nro());
+#ifndef APP_COMMIT_STR
+#define APP_COMMIT_STR "dev"
+#endif
+    hooks.commit = APP_COMMIT_STR;
+    pp::UpdateService updater(updDir, hooks.version, hooks.commit, selfPath == updPaths.nro());
     hooks.fromStore = pp::installedByStore(updFs, "sdmc:/");    // the store updates it: no updater at all
     hooks.updater = hooks.fromStore ? nullptr : &updater;
     pp::ReceiveService receiver(sdDir);
@@ -949,11 +953,43 @@ int main(int argc, char** argv) {
         if (h) free(h);
         return ok;
     };
+    // What the scan saw, for the Developer screen and its report (read-only on the save).
+    std::string saveRoot, residentsLine, residentsDetail;
+    if (saveReady) {
+        FsDir rootDir;
+        if (R_SUCCEEDED(fsFsOpenDirectory(&fs, "/", FsDirOpenMode_ReadDirs | FsDirOpenMode_ReadFiles, &rootDir))) {
+            static FsDirectoryEntry ents[64];
+            s64 n = 0;
+            if (R_SUCCEEDED(fsDirRead(&rootDir, &n, 64, ents)))
+                for (s64 i = 0; i < n; i++) saveRoot += std::string(i ? ", " : "") + ents[i].name + (ents[i].type == FsDirEntryType_Dir ? "/" : "");
+            fsDirClose(&rootDir);
+        } else saveRoot = "can't be listed";
+    }
     if (editSupported) {
         hooks.residents.push_back({ 0, pp::playerName(personal, pSz) });
+        residentsLine = hooks.residents[0].name + " (0)";
         for (int dir = 1; dir <= 7; dir++) {                     // the name is near the start: decrypt only that much
+            char pPath[FS_MAX_PATH], hPath[FS_MAX_PATH];
+            memset(pPath, 0, sizeof pPath); memset(hPath, 0, sizeof hPath);
+            snprintf(pPath, sizeof pPath, "/Villager%d/personal.dat", dir);
+            snprintf(hPath, sizeof hPath, "/Villager%d/personalHeader.dat", dir);
+            FsFile pf, hf; s64 ps = -1, hs = -1;
+            const Result pr = fsFsOpenFile(&fs, pPath, FsOpenMode_Read, &pf);
+            if (R_SUCCEEDED(pr)) { fsFileGetSize(&pf, &ps); fsFileClose(&pf); }
+            const Result hr = fsFsOpenFile(&fs, hPath, FsOpenMode_Read, &hf);
+            if (R_SUCCEEDED(hr)) { fsFileGetSize(&hf, &hs); fsFileClose(&hf); }
             std::vector<uint8_t> head;
-            if (readResident(dir, head, pp::PLAYER_NAME_OFF_30 + 64)) hooks.residents.push_back({ dir, pp::playerName(head.data(), head.size()) });
+            const bool ok = readResident(dir, head, pp::PLAYER_NAME_OFF_30 + 64);
+            if (ok) {
+                hooks.residents.push_back({ dir, pp::playerName(head.data(), head.size()) });
+                residentsLine += ", " + hooks.residents.back().name + " (" + std::to_string(dir) + ")";
+            } else if (R_SUCCEEDED(pr) || R_SUCCEEDED(hr)) {
+                char w[48]; snprintf(w, sizeof w, ", Villager%d refused", dir); residentsLine += w;
+            }
+            char d[200];
+            snprintf(d, sizeof d, "Villager%d: personal 0x%X size %lld, header 0x%X size %lld -> %s\n", dir, (unsigned)pr, (long long)ps,
+                     (unsigned)hr, (long long)hs, ok ? hooks.residents.back().name.c_str() : "not shown");
+            residentsDetail += d;
         }
     }
     std::vector<uint8_t> viewP;                                   // decrypted personal.dat of the resident shown
@@ -988,6 +1024,39 @@ int main(int argc, char** argv) {
             d.pRegOk = pp::regionsHashOk(viewP.data(), viewP.size(), HASH_P, HASH_PN, Murmur3Hash);
         };
         ui.start(viewHooks);
+    };
+
+    // --- Power Pockets: the Developer screen (code in About). Read-only diagnostics. ---
+    auto devRows = [&](std::vector<std::pair<std::string, std::string>>& rows, bool detail) {
+        rows.push_back({ "Build", hooks.version + " \xC2\xB7 commit " + hooks.commit + " \xC2\xB7 built " + __DATE__ });
+        std::string ch = hooks.fromStore ? "Homebrew App Store (no updates from the app)"
+                       : updater.testChannel() ? std::string("Test builds, ") + pp::TEST_REPO : std::string("Public releases");
+        rows.push_back({ "Channel", ch });
+        rows.push_back({ "Installed", hooks.fromStore ? std::string("by the Homebrew App Store")
+                                     : selfPath == updPaths.nro() ? std::string("by hand, ") + updPaths.nro() : "run from " + selfPath });
+        rows.push_back({ "Save", !saveReady ? std::string("not loaded") : std::string(editSupported ? "3.0.x layout" : "unexpected sizes (read-only)") });
+        rows.push_back({ "Save root", saveRoot.empty() ? std::string("-") : saveRoot });
+        rows.push_back({ "Residents", residentsLine.empty() ? std::string("-") : residentsLine });
+        pp::InfoData d; hooks.info(d);
+        char h[96]; snprintf(h, sizeof h, "personal %d/%d \xC2\xB7 main %d/%d (resident 0, on the console)", d.pRegOk, d.pRegCount, d.mRegOk, d.mRegCount);
+        rows.push_back({ "Hashes", h });
+        rows.push_back({ "Network", hooks.fromStore ? std::string("-") : updater.online() ? std::string("connected") : std::string("not connected") });
+        if (detail) {
+            std::string r = residentsDetail;
+            size_t at = 0;
+            while ((at = r.find('\n')) != std::string::npos) { rows.push_back({ "Scan", r.substr(0, at) }); r.erase(0, at + 1); }
+        }
+    };
+    hooks.devInfo = [&](std::vector<std::pair<std::string, std::string>>& rows) { devRows(rows, false); };
+    hooks.devReport = [&]() -> bool {
+        std::vector<std::pair<std::string, std::string>> rows;
+        devRows(rows, true);
+        std::string out;
+        for (const auto& r : rows) out += r.first + ": " + r.second + "\n";
+        FILE* f = fopen((sdDir + "dev_report.txt").c_str(), "wb");
+        if (!f) return false;
+        const bool ok = fwrite(out.data(), 1, out.size(), f) == out.size();
+        return fclose(f) == 0 && ok;
     };
 
     ui.start(hooks);

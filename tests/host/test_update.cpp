@@ -312,7 +312,7 @@ struct FakeNet : NetClient {
     NetError get(const std::string& url, size_t maxBytes, const std::function<bool(const uint8_t*, size_t)>& sink, const std::function<bool()>& cancelled) override {
         calls++; urls.push_back(url);
         if (err != NET_OK) return err;
-        const std::string& d = url == UPDATE_API_URL ? json : zip;
+        const std::string& d = url.find("api.github.com") != std::string::npos ? json : zip;
         for (size_t i = 0; i < d.size(); i += 3000) {
             if (i >= cutAfter) return NET_OTHER;
             if (i > maxBytes) return NET_TOO_BIG;
@@ -372,6 +372,64 @@ static void testRealPackage() {
     CHECK(recoverUpdate(w.fs, w.p, true) == REC_ROLLED_BACK); CHECK(w.allOld());
 }
 
+// Test builds (Developer screen): their own repository, tagged test-<n>, installed when the commit differs.
+static void testTestChannel() {
+    const std::string TR = "chatelp/ACNH-Power-Pockets-test";
+    const UpdateChannel tc = testChannel("4052818");
+    CHECK(std::string(TEST_REPO) == TR && tc.test && tc.repo == TR && !publicChannel().test && publicChannel().repo == "chatelp/ACNH-Power-Pockets");
+    CHECK(releaseApiUrl(tc) == "https://api.github.com/repos/" + TR + "/releases/latest");
+    CHECK(releaseApiUrl(publicChannel()) == UPDATE_API_URL);
+    auto tj = [&](const std::string& tag, const std::string& name, const std::string& repo) {
+        return releaseJson(tag, "sha256:" + HEX64, "\"name\":\"" + name + "\",", "4101574", repo);
+    };
+    ReleaseInfo r;
+    CHECK(parseRelease(tj("test-12", "test-12 (4052818)", TR), r, tc) == REL_OK);
+    CHECK(r.version == "test-12" && r.commit == "4052818" && r.sha256 == HEX64);
+    CHECK(r.url == "https://github.com/" + TR + "/releases/download/test-12/ACNH-Power-Pockets-test-12.zip");
+    CHECK(parseRelease(tj("test-12", "test-12 (4052818a1b2c3d4e5f60718293a4b5c6d7e8f901)", TR), r, tc) == REL_OK && r.commit.size() == 40);
+    CHECK(parseRelease(tj("test-12", "test-12 (4052818)", TR), r) == REL_BAD_VERSION);                    // never on the public channel
+    CHECK(parseRelease(tj("test-12", "test-12 (4052818)", TR), r, publicChannel()) == REL_BAD_VERSION);
+    CHECK(parseRelease(tj("v1.4.1", "v1.4.1 (4052818)", TR), r, tc) == REL_BAD_VERSION);                  // only test-<n> tags
+    CHECK(parseRelease(tj("test-12", "test-12 (4052818)", "chatelp/ACNH-Power-Pockets"), r, tc) == REL_NO_PACKAGE);   // package from elsewhere
+    const char* badNames[] = { "test-12", "test-12 ()", "test-12 (40528)", "test-12 (4052818", "test-13 (4052818)", "test-12 (40528ZZ)", "test-12 (4052818) ", "" };
+    for (const char* n : badNames) CHECK(parseRelease(tj("test-12", n, TR), r, tc) == REL_BAD_VERSION);
+    const char* badTags[] = { "test-", "test-1x", "test--1", "Test-1", "test-1234567", "v1.4.1" };
+    for (const char* t : badTags) CHECK(parseRelease(tj(t, std::string(t) + " (4052818)", TR), r, tc) == REL_BAD_VERSION);
+    std::string pre = tj("test-12", "test-12 (4052818)", TR); pre.replace(pre.find("\"prerelease\":false"), 18, "\"prerelease\":true");
+    CHECK(parseRelease(pre, r, tc) == REL_NOT_STABLE);
+
+    // The job: same commit (short or full hash) is up to date, any other is offered, then installs.
+    World w("testchannel");
+    FakeNet net;
+    const std::string zip = makeZip(release("new"));
+    Sha256 s; s.update(zip.data(), zip.size());
+    net.zip = zip;
+    net.json = releaseJson("test-12", "sha256:" + s.hex(), "\"name\":\"test-12 (4052818)\",", std::to_string(zip.size()), TR);
+    auto check = [&](const std::string& commit) { UpdateJob j(net, w.fs, w.sd, "1.5.0"); j.setChannel(testChannel(commit)); j.begin(UPD_CHECKING); j.runCheck(); return j.state(); };
+    CHECK(check("4052818") == UPD_UP_TO_DATE);
+    CHECK(check("4052818a1b2c3d4e5f60718293a4b5c6d7e8f901") == UPD_UP_TO_DATE);
+    CHECK(check("b702a4d") == UPD_AVAILABLE);
+    CHECK(check("dev") == UPD_AVAILABLE);                                  // a build without a commit: anything is newer
+    CHECK(net.urls.back() == "https://api.github.com/repos/" + TR + "/releases/latest");
+    { UpdateJob j(net, w.fs, w.sd, "9.9.9"); j.setChannel(testChannel("b702a4d")); j.begin(UPD_CHECKING); j.runCheck();
+      CHECK(j.state() == UPD_AVAILABLE && j.release().version == "test-12");                // a "lower" number: still offered
+      j.begin(UPD_DOWNLOADING); j.runDownload(); CHECK(j.state() == UPD_READY);
+      CHECK(net.urls.back() == "https://github.com/" + TR + "/releases/download/test-12/ACNH-Power-Pockets-test-12.zip");
+      CHECK(installUpdate(w.fs, w.p, j.files(), "1.5.0", j.release().version) == INST_OK); CHECK(w.allNew()); }
+    { UpdateJob j(net, w.fs, w.sd, "1.5.0"); j.begin(UPD_CHECKING); j.runCheck(); CHECK(j.state() == UPD_FAILED); }   // public channel: not a stable release
+    net.json = "<html>"; CHECK(check("b702a4d") == UPD_FAILED);
+
+    // The switch on the SD card.
+    World d("devswitch");
+    CHECK(!readTestChannel(d.fs, d.sd));
+    CHECK(writeTestChannel(d.fs, d.sd, true) && readTestChannel(d.fs, d.sd) && readFile(d.sd + "dev_channel.txt") == "test\n");
+    CHECK(writeTestChannel(d.fs, d.sd, false) && !readTestChannel(d.fs, d.sd) && !d.fs.exists(d.sd + "dev_channel.txt"));
+    CHECK(writeTestChannel(d.fs, d.sd, false));                            // already off
+    writeFile(d.sd + "dev_channel.txt", "public\n"); CHECK(!readTestChannel(d.fs, d.sd));
+    writeFile(d.sd + "dev_channel.txt", "tes"); CHECK(!readTestChannel(d.fs, d.sd));
+    writeFile(d.sd + "dev_channel.txt", "test"); CHECK(readTestChannel(d.fs, d.sd));
+}
+
 // Installed by the Homebrew App Store: its manifest for this package, and only this one.
 static void testStore() {
     UpdateFs fs;
@@ -398,7 +456,7 @@ int main() {
     g_tmp = std::string(t ? t : "/tmp") + "/update_test";
     std::string cmd = "rm -rf '" + g_tmp + "' && mkdir -p '" + g_tmp + "'";
     if (system(cmd.c_str()) != 0) return 2;
-    testVersions(); testSha(); testRelease(); testEntries(); testUnpack(); testInstall(); testJob(); testStore(); testRealPackage();
+    testVersions(); testSha(); testRelease(); testEntries(); testUnpack(); testInstall(); testJob(); testTestChannel(); testStore(); testRealPackage();
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

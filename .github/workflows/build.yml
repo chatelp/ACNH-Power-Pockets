@@ -75,7 +75,7 @@ jobs:
           TEST_VERSION: ${{ inputs.app_version }}
           TEST_REPO: ${{ inputs.update_repo }}
         run: |
-          set --
+          set -- "APP_COMMIT=$(printf %s "$GITHUB_SHA" | cut -c1-7)"
           [ -z "$TEST_VERSION" ] || set -- "$@" "APP_VERSION=$TEST_VERSION"
           [ -z "$TEST_REPO" ] || set -- "$@" "UPDATE_REPO=$TEST_REPO"
           make -j"$(nproc)" "$@"

@@ -42,13 +42,31 @@ private:
     size_t used_;
 };
 
+class UpdateFs;
+
 // -------------------------------- release ----------------------------------
 extern const char* const UPDATE_API_URL;                 // "latest stable release" of this repository
+extern const char* const TEST_REPO;                      // test builds: a repository of their own
+
+// Where updates come from. Public: the latest stable release of this repository, installed
+// when its version is newer. Test builds (Developer screen): the latest release of TEST_REPO,
+// tagged "test-<n>" and named "test-<n> (<commit>)", installed when its commit differs from
+// this build's. The store's bot follows every release of the main repository, pre-releases
+// included, so test builds never go there.
+struct UpdateChannel {
+    std::string repo;                                    // "owner/name"
+    bool test = false;
+    std::string commit;                                  // this build's commit (test channel)
+};
+UpdateChannel publicChannel();
+UpdateChannel testChannel(const std::string& commit);
+std::string releaseApiUrl(const UpdateChannel& ch);
 static const size_t UPDATE_JSON_MAX = 256 * 1024;
 static const long   UPDATE_ZIP_MAX  = 32L * 1024 * 1024;
 
 struct ReleaseInfo {
-    std::string version;                                 // "1.4.1"
+    std::string version;                                 // "1.4.1", or "test-12" on the test channel
+    std::string commit;                                  // test channel: the build's commit, from the release name
     std::string url, sha256;                             // 64 lowercase hex digits
     long size = 0;
     std::vector<std::string> highlights;                 // a few plain-text lines of the release notes
@@ -57,6 +75,11 @@ enum ReleaseResult { REL_OK, REL_BAD_JSON, REL_NOT_STABLE, REL_BAD_VERSION, REL_
 // Reads the GitHub API answer. The package must have exactly the expected name, size,
 // download address (this repository, this tag) and a SHA-256 published by GitHub.
 ReleaseResult parseRelease(const std::string& json, ReleaseInfo& out);
+ReleaseResult parseRelease(const std::string& json, ReleaseInfo& out, const UpdateChannel& ch);
+
+// The Developer screen's switch, kept in <app folder>/dev_channel.txt ("test"). Absent: public.
+bool readTestChannel(UpdateFs& fs, const std::string& sdDir);
+bool writeTestChannel(UpdateFs& fs, const std::string& sdDir, bool on);
 
 // ------------------------------- files (SD) --------------------------------
 // Thin layer over stdio so that the tests can make any step fail.
@@ -144,6 +167,9 @@ public:
     UpdateJob(NetClient& net, UpdateFs& fs, const std::string& sdDir, const std::string& version)
         : net_(net), fs_(fs), paths_(sdDir), version_(version) {}
     void begin(UpdateState s) { cancel_ = false; percent_ = 0; error_ = UE_NONE; state_.store(s, std::memory_order_release); }
+    // Only while no check or download runs (the UI thread, between jobs).
+    void setChannel(const UpdateChannel& ch) { channel_ = ch; }
+    const UpdateChannel& channel() const { return channel_; }
     void runCheck();
     void runDownload();
     void cancel() { cancel_ = true; }
@@ -160,6 +186,7 @@ private:
     UpdateFs& fs_;
     UpdatePaths paths_;
     std::string version_;
+    UpdateChannel channel_ = publicChannel();
     ReleaseInfo rel_;
     std::vector<std::string> files_;
     std::atomic<int> state_ { UPD_IDLE }, percent_ { 0 }, error_ { UE_NONE };

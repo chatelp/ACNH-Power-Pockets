@@ -81,6 +81,9 @@ struct FakeUpdater : Updater {
     int percent() override { return pct; }
     UpdateError error() override { return err; }
     const ReleaseInfo& release() override { return rel; }
+    bool test = false;
+    bool testChannel() override { return test; }
+    void setTestChannel(bool on) override { test = on; }
 };
 
 int main(int argc, char** argv) {
@@ -750,6 +753,36 @@ int main(int argc, char** argv) {
         asked = -1; press(u0, ZR); idle(u0); CHECK(asked == 3);
         asked = -1; press(u0, ZL); idle(u0); CHECK(asked == 0);
         u0.shutdown();
+    }
+
+    // The Developer screen: the code in About, then its rows and buttons.
+    {
+        EngineHooks hd = h;
+        hd.version = "1.5.0"; hd.commit = "4052818";
+        hd.devInfo = [](std::vector<std::pair<std::string, std::string>>& rows) {
+            rows = { { "Build", "1.5.0 \xC2\xB7 commit 4052818 \xC2\xB7 built Dec 17 2026" }, { "Channel", "Public releases" },
+                     { "Installed", "by hand, sdmc:/switch/acnh_power_pockets/acnh_power_pockets.nro" }, { "Save", "3.0.x layout" },
+                     { "Save root", "Villager1/, Photograph/, Villager0/, mainHeader.dat, main.dat, landname.dat" },
+                     { "Residents", "Pierre (0), Gilles (1)" }, { "Hashes", "personal 2/2 \xC2\xB7 main 19/19 (resident 0, on the console)" },
+                     { "Network", "connected" } };
+        };
+        int reports = 0;
+        hd.devReport = [&]() { reports++; return true; };
+        Ui ud; ud.init(ren, sd); ud.start(hd); idle(ud);
+        press(ud, L); press(ud, DOWN, 4); press(ud, A); idle(ud);          // About
+        const uint64_t code[] = { UP, UP, DOWN, DOWN, LEFT, RIGHT, LEFT, RIGHT, B, A };
+        for (uint64_t k : code) press(ud, k);
+        idle(ud);
+        shot("developer");
+        press(ud, LEFT, 3); press(ud, A); idle(ud);                        // Test builds: Off -> On
+        CHECK(upd.test);
+        shot("developer-test-on");
+        press(ud, RIGHT, 2); press(ud, A); idle(ud);
+        CHECK(reports == 1);
+        press(ud, B); idle(ud);
+        shot("about-testing");
+        upd.test = false;
+        ud.shutdown();
     }
 
     // Installed by the Homebrew App Store: no updater, About says to update it there.

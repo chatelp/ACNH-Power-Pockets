@@ -105,7 +105,7 @@ struct Modal {
     std::vector<std::string> body;
     std::vector<DialogButton> buttons;
     int safe = 0;
-    bool danger = false, about = false;
+    bool danger = false, about = false, dev = false;
     uint32_t holdStart = 0;
     bool holdArmed = false;
     float holdProgress = 0.f;
@@ -148,6 +148,7 @@ struct Ui::Impl {
     Base base {};
     int panel = P_POCKETS;
     int focus[P_COUNT] = { 0 };
+    int konami = 0;                 // progress of the code typed in About (Developer screen)
     Hand hand;
     bool backupTrusted = true, tainted = false, sessionWritten = false, quit = false, install = false;
     bool armed = false;                   // false until the buttons held at launch are released
@@ -1681,6 +1682,7 @@ struct Ui::Impl {
 
     // --------------------------- About and updates -------------------------
     void openAbout() {
+        konami = 0;
         Modal m; m.kind = Modal::DIALOG; m.about = true; m.title = S::AB_TITLE;
         if (e->updater) { DialogButton c; c.label = S::B_CHECK; c.run = [this]() { askUpdateCheck(); }; m.buttons.push_back(c); }
         DialogButton x; x.label = S::B_CLOSE; m.buttons.push_back(x);
@@ -1716,8 +1718,69 @@ struct Ui::Impl {
             dialogButton({ x, r.y + r.h - 72, bw, 48 }, m.buttons[i], (int)i == m.focus);
             x += bw + 16;
         }
-        if (e->fromStore)                                             // where Check for updates would be
-            text(fSmall, fit(fSmall, S::AB_STORE, r.x + r.w - 24 - (x + 8)), C::textSecond, x + 8, r.y + r.h - 72 + (48 - fontH(fSmall)) / 2);
+        const char* side = e->fromStore ? S::AB_STORE : (e->updater && e->updater->testChannel()) ? S::AB_TESTING : nullptr;
+        if (side)                                                     // where Check for updates would be / what it checks
+            text(fSmall, fit(fSmall, side, r.x + r.w - 24 - (x + 8)), C::textSecond, x + 8, r.y + r.h - 72 + (48 - fontH(fSmall)) / 2);
+    }
+    // ------------------------ Developer screen (hidden) --------------------
+    // ↑ ↑ ↓ ↓ ← → ← → B A in About. Returns true when the key was part of the code and must
+    // not do anything else (only B right after the 8 arrows, and the final A).
+    bool konamiKey(uint64_t down) {
+        static const uint64_t SEQ[10] = { HidNpadButton_Up, HidNpadButton_Up, HidNpadButton_Down, HidNpadButton_Down, HidNpadButton_Left,
+                                          HidNpadButton_Right, HidNpadButton_Left, HidNpadButton_Right, HidNpadButton_B, HidNpadButton_A };
+        const uint64_t key = down & (HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_Left | HidNpadButton_Right | HidNpadButton_B | HidNpadButton_A);
+        if (!key) return false;
+        if (key == SEQ[konami]) konami++; else konami = key == SEQ[0] ? 1 : 0;
+        if (konami == 9) return true;
+        if (konami == 10) { konami = 0; openDev(); return true; }
+        return false;
+    }
+    void openDev(int focusAt = -1) {
+        Modal m; m.kind = Modal::DIALOG; m.dev = true; m.title = S::DEV_TITLE;
+        if (e->updater) {
+            DialogButton t; t.label = e->updater->testChannel() ? S::DEV_TEST_ON : S::DEV_TEST_OFF;
+            t.run = [this]() {
+                const bool on = !e->updater->testChannel();
+                e->updater->setTestChannel(on);
+                setToast(T_INFO, on ? S::T_DEV_TEST_ON : S::T_DEV_TEST_OFF);
+                openDev(0);                                           // labels change: show it again
+            };
+            m.buttons.push_back(t);
+            DialogButton c; c.label = S::DEV_CHECK; c.run = [this]() { askUpdateCheck(); }; m.buttons.push_back(c);
+        }
+        if (e->devReport) {
+            DialogButton r; r.label = S::DEV_REPORT;
+            const int at = (int)m.buttons.size();
+            r.run = [this, at]() { const bool ok = e->devReport(); setToast(ok ? T_OK : T_ERR, ok ? S::T_DEV_REPORT : S::T_DEV_REPORT_FAIL); openDev(at); };
+            m.buttons.push_back(r);
+        }
+        DialogButton x; x.label = S::B_CLOSE; m.buttons.push_back(x);
+        m.safe = (int)m.buttons.size() - 1;
+        m.focus = focusAt >= 0 && focusAt < (int)m.buttons.size() ? focusAt : m.safe;
+        if (e->devInfo) {
+            std::vector<std::pair<std::string, std::string>> rows;
+            e->devInfo(rows);
+            for (const auto& r : rows) { m.body.push_back(r.first); m.body.push_back(r.second); }   // label, value pairs
+        }
+        push(m);
+    }
+    void drawDev(Modal& m) {
+        fill({ 0, 0, 1280, 640 }, C::veil);
+        SDL_Rect r = { 90, 60, 1100, 560 };
+        boxFrame(r, C::wood);
+        fillRound({ r.x + 3, r.y + 3, r.w - 6, 53 }, 6, C::wood);
+        text(fTitle, m.title, C::selectInk, r.x + 24, r.y + 3 + (53 - fontH(fTitle)) / 2);
+        int y = r.y + 72;
+        for (size_t i = 0; i + 1 < m.body.size() && y < r.y + r.h - 96; i += 2, y += 30) {
+            text(fSmall, m.body[i], C::textSecond, r.x + 24, y);
+            text(fSmall, fit(fSmall, m.body[i + 1], r.w - 220), C::textPrimary, r.x + 190, y);
+        }
+        int x = r.x + 24;
+        for (size_t i = 0; i < m.buttons.size(); i++) {
+            int bw = textWidth(fBody, m.buttons[i].label) + 48;
+            dialogButton({ x, r.y + r.h - 72, bw, 48 }, m.buttons[i], (int)i == m.focus);
+            x += bw + 16;
+        }
     }
     void askUpdateCheck() {
         Modal d; d.kind = Modal::DIALOG; d.title = S::U_ASK_TITLE; d.body.push_back(S::U_ASK_B1); d.body.push_back(S::U_ASK_B2);
@@ -2169,6 +2232,7 @@ struct Ui::Impl {
     }
     void drawDialog(Modal& m) {
         if (m.about) { drawAbout(m); return; }
+        if (m.dev) { drawDev(m); return; }
         fill({ 0, 0, 1280, 640 }, C::veil);
         int w = 720;
         int bodyLines = 0;
@@ -2435,6 +2499,7 @@ struct Ui::Impl {
             case Modal::DIALOG: {
                 int n = (int)m.buttons.size();
                 if (n == 0) return;
+                if (m.about && konamiKey(down)) return;
                 if (nav & (HidNpadButton_AnyLeft | HidNpadButton_AnyUp)) { m.focus = (m.focus + n - 1) % n; m.holdStart = 0; m.holdProgress = 0; dirty = true; }
                 if (nav & (HidNpadButton_AnyRight | HidNpadButton_AnyDown)) { m.focus = (m.focus + 1) % n; m.holdStart = 0; m.holdProgress = 0; dirty = true; }
                 if (down & HidNpadButton_B) {

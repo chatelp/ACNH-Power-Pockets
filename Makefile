@@ -40,6 +40,10 @@ APP_VERSION	:=	1.4.1
 
 CFLAGS += -I$(DEVKITPRO)/portlibs/switch/include -DAPP_VERSION_STR=\"$(APP_VERSION)\"
 CXXFLAGS += -I$(DEVKITPRO)/portlibs/switch/include -DAPP_VERSION_STR=\"$(APP_VERSION)\"
+# The commit this build comes from (the CI passes it): shown on the Developer screen, and how
+# the test-build channel tells builds apart. "dev" for a local build.
+APP_COMMIT ?= dev
+CXXFLAGS += -DAPP_COMMIT_STR=\"$(APP_COMMIT)\"
 LDFLAGS += -L$(DEVKITPRO)/portlibs/switch/lib
 # Test builds only: make UPDATE_REPO=owner/name APP_VERSION=1.0.0 looks for updates in another repository.
 ifneq ($(strip $(UPDATE_REPO)),)

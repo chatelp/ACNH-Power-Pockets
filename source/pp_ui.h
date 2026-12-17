@@ -53,6 +53,9 @@ public:
     virtual int percent() = 0;
     virtual UpdateError error() = 0;
     virtual const ReleaseInfo& release() = 0;
+    // Developer screen: test builds from their own repository (see UpdateChannel). Kept on the SD card.
+    virtual bool testChannel() = 0;
+    virtual void setTestChannel(bool on) = 0;     // only while nothing runs
 };
 
 // "Receive a list" over the local network (main.cpp: sockets + ReceiveServer). Open only
@@ -89,6 +92,10 @@ struct EngineHooks {
     std::string version;
     Updater* updater = nullptr;           // optional: System > About > Check for updates
     bool fromStore = false;               // installed by the Homebrew App Store: About says to update it there
+    std::string commit;                   // the commit this build comes from ("dev" for a local build)
+    // ---- Developer screen (code in About): read-only diagnostics ----
+    std::function<void(std::vector<std::pair<std::string, std::string>>&)> devInfo;
+    std::function<bool()> devReport;      // writes the same lines to dev_report.txt on the SD card
     // ---- Other residents of the island: shown read-only, nothing of theirs is ever written ----
     struct Resident { int dir; std::string name; };        // dir: N of the save's VillagerN folder
     std::vector<Resident> residents;      // every resident found, Villager0 first; fewer than 2: no choice

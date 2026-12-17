@@ -991,6 +991,59 @@ static void scnUpdate(const Save& s0) {
     g_arg0 = "app";
 }
 
+// The Developer screen (code in About) and the test-build channel.
+static void putTestRelease(int n, const char* commit, const Bytes& zip) {
+    const std::string tag = "test-" + std::to_string(n), name = "ACNH-Power-Pockets-" + tag + ".zip", repo = pp::TEST_REPO;
+    const std::string url = "https://github.com/" + repo + "/releases/download/" + tag + "/" + name;
+    net.pages["https://api.github.com/repos/" + repo + "/releases/latest"] = "{\"tag_name\":\"" + tag + "\",\"name\":\"" + tag + " (" + commit +
+        ")\",\"draft\":false,\"prerelease\":false,\"body\":\"## What's new\\n- A test build.\",\"assets\":[{\"name\":\"" + name + "\",\"size\":" +
+        std::to_string(zip.size()) + ",\"digest\":\"sha256:" + hexOf(zip) + "\",\"browser_download_url\":\"" + url + "\"}]}";
+    net.pages[url] = std::string(zip.begin(), zip.end());
+}
+static void konami() { press(UP); press(UP); press(DOWN); press(DOWN); press(LEFT); press(RIGHT); press(LEFT); press(RIGHT); press(B); press(A); idle(2); }
+static void scnDeveloper(const Save& s0) {
+    g_scn = "developer";
+    const std::string P = "switch/acnh_power_pockets/";
+    World w = makeWorld(g_scn, s0);
+    const std::string dst = w.root + "/sdmc:/switch/acnh_power_pockets/";
+    const Bytes oldNro = nroOf("1.4.0"), newNro = nroOf("test-1");
+    writeFile(dst + "acnh_power_pockets.nro", oldNro);
+    const Bytes zip = zipOf({ { P + "acnh_power_pockets.nro", newNro }, { P + "font.ttf", slurp(g_repo + "/assets/font.ttf") }, { P + "items.txt", slurp(g_repo + "/assets/items.txt") } });
+    auto saveUntouched = [&]() { CHECK(counters.nandWrites == 0 && counters.commits == 0); CHECK_SAME(slurp(NAND_P), s0.pEnc); CHECK_SAME(slurp(NAND_M), s0.mEnc); };
+    g_arg0 = NRO;
+    launch(w, "the code opens it", [&]() {
+        idle(2); panel(P_POCKETS, P_SYSTEM); systemRow(ROW_ABOUT); SEE("cbreezy210");
+        press(UP); press(UP); press(DOWN); press(LEFT); idle(1); NOT_SEE("Developer");         // a mistake starts over
+        konami();
+        SEE("Developer"); SEE("commit dev"); SEE("Public releases"); SEE("Residents"); SEE("Save root"); SEE("Villager0/");
+        press(LEFT, 3); press(A); idle(2);                                                     // Test builds: Off -> On
+        SEE("Test builds: On"); SEE("Test builds, chatelp/ACNH-Power-Pockets-test");
+        probe([&]() { CHECK(slurp(sd("dev_channel.txt")) == Bytes({ 't', 'e', 's', 't', '\n' })); });
+        press(RIGHT, 2); press(A); idle(2); SEE("Report written");                             // Write report
+        probe([&]() { const Bytes r = slurp(sd("dev_report.txt")); const std::string t(r.begin(), r.end());
+                      CHECK(t.find("Channel: Test builds") != std::string::npos && t.find("Scan: Villager1:") != std::string::npos); });
+        press(B); idle(2); SEE("Test builds channel (Developer)");                             // back in About
+        press(B); idle(2); NOT_SEE("cbreezy210");                                              // B closes About as usual
+        panel(P_SYSTEM, P_POCKETS); quitFromPanel(); },
+        [&]() { saveUntouched(); CHECK(net.urls.empty()); });
+    launch(w, "a test build installs", [&]() {
+        putTestRelease(1, "abc1234", zip);
+        idle(2); openCheck(); connect();
+        SEE("Version test-1 is available"); SEE("A test build.");
+        press(RIGHT); press(A); idle(3); SEE("Install version test-1?");
+        press(RIGHT); script.push_back({ A, nullptr }); },
+        [&]() { saveUntouched(); CHECK_SAME(slurp(sd("acnh_power_pockets.nro")), newNro); CHECK(net.nextLoad == NRO);
+                CHECK(net.urls.size() == 2 && net.urls[0] == std::string("https://api.github.com/repos/") + pp::TEST_REPO + "/releases/latest"); });
+    launch(w, "back to public", [&]() {
+        SEE("Updated to version");
+        panel(P_POCKETS, P_SYSTEM); systemRow(ROW_ABOUT); konami();
+        SEE("Test builds: On"); press(LEFT, 3); press(A); idle(2); SEE("Test builds: Off"); SEE("Public releases");
+        press(B); idle(2); NOT_SEE("Test builds channel"); press(B); idle(2);
+        panel(P_SYSTEM, P_POCKETS); quitFromPanel(); },
+        [&]() { saveUntouched(); CHECK(!fileThere(sd("dev_channel.txt"))); });
+    g_arg0 = "app";
+}
+
 // Installed by the Homebrew App Store: the store updates the app, the app never does.
 static void scnUpdateStore(const Save& s0) {
     g_scn = "update_store";
@@ -1358,6 +1411,7 @@ int main(int argc, char** argv) {
         { "panels_wrap", scnPanelsWrap },
         { "update", scnUpdate },
         { "update_store", scnUpdateStore },
+        { "developer", scnDeveloper },
         { "other_residents", scnResidents },
         { "catalogue_lists", scnLists },
         { "bag_slots", scnBag },
