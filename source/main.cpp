@@ -933,6 +933,7 @@ int main(int argc, char** argv) {
     // --- Power Pockets: the island's other residents, READ-ONLY. Their personal.dat is read
     // and decrypted into a buffer of its own that nothing ever writes back; the engine above
     // keeps reading and writing Villager0 only. Viewing one uses the UI's read-only mode.
+    std::string resWhy;                                           // why the last readResident() failed (diagnostic)
     auto readResident = [&](int dir, std::vector<uint8_t>& out, size_t decryptBytes) -> bool {   // 0: decrypt all
         char pPath[40], hPath[48];
         snprintf(pPath, sizeof pPath, "/Villager%d/personal.dat", dir);
@@ -941,6 +942,9 @@ int main(int argc, char** argv) {
         uint8_t* p = readSaveFile(&fs, pPath, sz);
         uint8_t* h = p ? readSaveFile(&fs, hPath, hsz) : nullptr;
         const bool ok = p && h && sz == pSz && hsz == pHdrSz;
+        char why[160];
+        snprintf(why, sizeof why, "p %s sz %zu/%zu, h %s hsz %zu/%zu", p ? "ok" : "NULL", sz, pSz, h ? "ok" : "NULL", hsz, pHdrSz);
+        resWhy = why;
         if (ok) { out.assign(p, p + sz); CryptACNH(h, out.data(), decryptBytes && decryptBytes < sz ? decryptBytes : sz); }
         if (p) free(p);
         if (h) free(h);
@@ -980,11 +984,14 @@ int main(int argc, char** argv) {
             std::vector<uint8_t> head;
             const bool ok = readResident(dir, head, pp::PLAYER_NAME_OFF_30 + 64);
             if (ok) hooks.residents.push_back({ dir, pp::playerName(head.data(), head.size()) });
-            snprintf(resLine, sizeof resLine, "Villager%d: personal 0x%X size %lld, header 0x%X size %lld -> %s%s\n", dir, (unsigned)pr, (long long)ps,
-                     (unsigned)hr, (long long)hs, ok ? "shown as " : "not shown", ok ? hooks.residents.back().name.c_str() : "");
+            snprintf(resLine, sizeof resLine, "Villager%d: personal 0x%X size %lld, header 0x%X size %lld -> %s%s [%s]\n", dir, (unsigned)pr, (long long)ps,
+                     (unsigned)hr, (long long)hs, ok ? "shown as " : "not shown", ok ? hooks.residents.back().name.c_str() : "", resWhy.c_str());
             resLog += resLine;
         }
         snprintf(resLine, sizeof resLine, "Villager0 name: %s\n", hooks.residents[0].name.c_str()); resLog += resLine;
+        void* probe = malloc(pSz);
+        snprintf(resLine, sizeof resLine, "malloc(%zu): %s\n", pSz, probe ? "ok" : "FAILED"); resLog += resLine;
+        if (probe) free(probe);
     }
     if (!resLog.empty()) {
         FILE* lf = fopen((sdDir + "residents_log.txt").c_str(), "wb");
