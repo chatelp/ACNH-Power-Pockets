@@ -946,12 +946,49 @@ int main(int argc, char** argv) {
         if (h) free(h);
         return ok;
     };
+    // What the scan saw goes to residents_log.txt on the SD card (diagnostic; the save is only read).
+    std::string resLog;
+    char resLine[400];
+    if (saveReady) {
+        snprintf(resLine, sizeof resLine, "app %s, editSupported %d, Villager0 personal %zu, header %zu\n", APP_VERSION_STR, (int)editSupported, pSz, pHdrSz);
+        resLog += resLine;
+        FsDir rootDir;
+        Result rr = fsFsOpenDirectory(&fs, "/", FsDirOpenMode_ReadDirs | FsDirOpenMode_ReadFiles, &rootDir);
+        snprintf(resLine, sizeof resLine, "save root: open 0x%X\n", (unsigned)rr); resLog += resLine;
+        if (R_SUCCEEDED(rr)) {
+            static FsDirectoryEntry ents[64];
+            s64 n = 0;
+            if (R_SUCCEEDED(fsDirRead(&rootDir, &n, 64, ents)))
+                for (s64 i = 0; i < n; i++) {
+                    snprintf(resLine, sizeof resLine, "  %s %s %lld\n", ents[i].type == FsDirEntryType_Dir ? "dir " : "file", ents[i].name, (long long)ents[i].file_size);
+                    resLog += resLine;
+                }
+            fsDirClose(&rootDir);
+        }
+    }
     if (editSupported) {
         hooks.residents.push_back({ 0, pp::playerName(personal, pSz) });
         for (int dir = 1; dir <= 7; dir++) {                     // the name is near the start: decrypt only that much
+            char pPath[40], hPath[48];
+            snprintf(pPath, sizeof pPath, "/Villager%d/personal.dat", dir);
+            snprintf(hPath, sizeof hPath, "/Villager%d/personalHeader.dat", dir);
+            FsFile pf, hf; s64 ps = -1, hs = -1;
+            Result pr = fsFsOpenFile(&fs, pPath, FsOpenMode_Read, &pf);
+            if (R_SUCCEEDED(pr)) { fsFileGetSize(&pf, &ps); fsFileClose(&pf); }
+            Result hr = fsFsOpenFile(&fs, hPath, FsOpenMode_Read, &hf);
+            if (R_SUCCEEDED(hr)) { fsFileGetSize(&hf, &hs); fsFileClose(&hf); }
             std::vector<uint8_t> head;
-            if (readResident(dir, head, pp::PLAYER_NAME_OFF_30 + 64)) hooks.residents.push_back({ dir, pp::playerName(head.data(), head.size()) });
+            const bool ok = readResident(dir, head, pp::PLAYER_NAME_OFF_30 + 64);
+            if (ok) hooks.residents.push_back({ dir, pp::playerName(head.data(), head.size()) });
+            snprintf(resLine, sizeof resLine, "Villager%d: personal 0x%X size %lld, header 0x%X size %lld -> %s%s\n", dir, (unsigned)pr, (long long)ps,
+                     (unsigned)hr, (long long)hs, ok ? "shown as " : "not shown", ok ? hooks.residents.back().name.c_str() : "");
+            resLog += resLine;
         }
+        snprintf(resLine, sizeof resLine, "Villager0 name: %s\n", hooks.residents[0].name.c_str()); resLog += resLine;
+    }
+    if (!resLog.empty()) {
+        FILE* lf = fopen((sdDir + "residents_log.txt").c_str(), "wb");
+        if (lf) { fwrite(resLog.data(), 1, resLog.size(), lf); fclose(lf); }
     }
     std::vector<uint8_t> viewP;                                   // decrypted personal.dat of the resident shown
     uint32_t viewVals[4] = { 0, 0, 0, 0 };

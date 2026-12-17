@@ -13,6 +13,7 @@
 #include <map>
 #include <vector>
 #include <sys/resource.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -115,6 +116,41 @@ Result fsFsOpenFile(FsFileSystem* fs, const char* path, u32 mode, FsFile* out) {
     out->h = (u32)g_files.size();
     return 0;
 }
+// Directory listing (read-only): the entries are taken when the directory is opened.
+static std::vector<std::vector<FsDirectoryEntry>> g_dirs;
+Result fsFsOpenDirectory(FsFileSystem* fs, const char* path, u32 mode, FsDir* out) {
+    std::string p = full(fs, path);
+    DIR* d = opendir(p.c_str());
+    if (!d) return 0x202;
+    std::vector<FsDirectoryEntry> v;
+    while (struct dirent* e = readdir(d)) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        std::string q = p + (p.back() == '/' ? "" : "/") + e->d_name;
+        struct stat st; if (stat(q.c_str(), &st) != 0) continue;
+        const bool isDir = S_ISDIR(st.st_mode);
+        if (isDir ? !(mode & FsDirOpenMode_ReadDirs) : !(mode & FsDirOpenMode_ReadFiles)) continue;
+        FsDirectoryEntry x; memset(&x, 0, sizeof x);
+        snprintf(x.name, sizeof x.name, "%s", e->d_name);
+        x.type = isDir ? FsDirEntryType_Dir : FsDirEntryType_File;
+        x.file_size = isDir ? 0 : (s64)st.st_size;
+        v.push_back(x);
+    }
+    closedir(d);
+    g_dirs.push_back(v);
+    out->h = (u32)g_dirs.size();
+    return 0;
+}
+Result fsDirRead(FsDir* d, s64* total, size_t max, FsDirectoryEntry* buf) {
+    if (!d->h || d->h > g_dirs.size()) return 0x202;
+    std::vector<FsDirectoryEntry>& v = g_dirs[d->h - 1];
+    size_t n = std::min(max, v.size());
+    for (size_t i = 0; i < n; i++) buf[i] = v[i];
+    v.erase(v.begin(), v.begin() + (long)n);
+    *total = (s64)n;
+    return 0;
+}
+void fsDirClose(FsDir*) {}
+
 Result fsFsCreateFile(FsFileSystem* fs, const char* path, s64 size, u32) {
     std::string p = full(fs, path);
     if (fs->h == FS_SD) counters.sdCreates++;
