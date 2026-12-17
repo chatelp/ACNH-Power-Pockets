@@ -13,6 +13,7 @@ typedef u32 Result;
 typedef struct { u32 h; } FsFileSystem;
 typedef struct { u32 h; } FsFile;
 typedef struct { u32 h; } FsDir;
+#define FS_MAX_PATH 0x301
 typedef struct { char name[0x301]; u8 pad[3]; s8 type; u8 pad2[3]; s64 file_size; } FsDirectoryEntry;
 enum { FsDirOpenMode_ReadDirs = 1, FsDirOpenMode_ReadFiles = 2 };
 enum { FsDirEntryType_Dir = 0, FsDirEntryType_File = 1 };
