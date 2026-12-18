@@ -92,6 +92,20 @@ std::string base64Encode(const uint8_t* data, size_t size);
 // "My star!" -> "My star!.acnh" without the characters a FAT file name can't have; never empty.
 std::string designFileName(const std::string& name);
 
+// ---- the designs folder on the SD card (received designs, designs saved from the island) ----
+static const int DESIGN_FILES_MAX = 300;
+struct DesignFile {
+    std::string file;                 // "Star.acnh"
+    std::vector<uint8_t> data;        // the file's bytes (680 when result is DF_OK)
+    DesignFileResult result = DF_SIZE;
+};
+// Every .acnh / .nhd file of dir, sorted by name (at most DESIGN_FILES_MAX). Never writes.
+std::vector<DesignFile> loadDesignFiles(const std::string& dir);
+// Writes a checked, non-blank design as "<name>.acnh" in dir (made if missing), or "<name> (2).acnh"...
+// when another design has that file; the very same bytes already there: that file, unwritten.
+// Returns the file name, "" when the SD card refused it.
+std::string storeDesignFile(const std::string& dir, const uint8_t* d);
+
 // ---- pending changes (like Base for the pockets) ----
 struct DesignBase {
     std::vector<uint8_t> blocks;    // DESIGN_TARGETS x DESIGN_SIZE, the console state

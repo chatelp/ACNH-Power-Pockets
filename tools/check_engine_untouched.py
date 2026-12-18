@@ -140,12 +140,37 @@ for f in sorted((ROOT / "source").glob("pp_*")):
     print(f"[{'OK ' if ok else 'FAIL'}] {f.name} never touches the engine" + ("" if ok else f": {bad}"))
 
 # The update code replaces the app's own files: it must not even know where a save is.
-for name in ("pp_update.h", "pp_update.cpp", "pp_net.h", "pp_net.cpp", "pp_lists.h", "pp_lists.cpp", "pp_receive.h", "pp_receive.cpp", "pp_json.h"):
+for name in ("pp_update.h", "pp_update.cpp", "pp_net.h", "pp_net.cpp", "pp_lists.h", "pp_lists.cpp", "pp_receive.h", "pp_receive.cpp", "pp_json.h",
+             "pp_designs_page.h", "pp_page_style.h"):
     code = re.sub(r"//[^\n]*|/\*.*?\*/", "", (ROOT / "source" / name).read_text(encoding="utf-8"), flags=re.S)
     bad = [w for w in ("personal", "main.dat", "Villager", "fsOpen", "fsFs", "fsdev", "backup_", "SSL_VERIFYPEER, 0", "SSL_VERIFYHOST, 0", "http://") if w in code]
     ok = not bad
     failed |= not ok
     print(f"[{'OK ' if ok else 'FAIL'}] {name} knows nothing of the save, and always checks certificates" + ("" if ok else f": {bad}"))
+
+# Custom designs: the UI gets three pointers into main.dat (My Designs, the island flag, their
+# "edited" bytes), each handed over once, at the 3.0.x offsets, inside regions whose hashes
+# finalizeBuffers() recomputes. Nothing else of main.dat reaches the UI.
+dh = (ROOT / "source" / "pp_designs.h").read_text(encoding="utf-8")
+mcode = re.sub(r"//[^\n]*", "", cur)                              # main.cpp without comments
+def const(name):
+    m = re.search(r"\b" + name + r"\s*=\s*(0x[0-9A-Fa-f]+|\d+)", dh)
+    return int(m.group(1), 0) if m else None
+offs = {"DESIGNS_OFF_30": 0x1E3958, "DESIGN_FLAG_OFF_30": 0x22A298, "DESIGN_EDITED_OFF_30": 0x97D390}
+sizes = {"DESIGNS_OFF_30": 100 * 0x2A8, "DESIGN_FLAG_OFF_30": 0x2A8, "DESIGN_EDITED_OFF_30": 100}
+hashed = [(0x1E34B0, 0x3D089C), (0x958F50, 0x057F3C)]          # HASH_M regions (offset of the hash, length)
+ok = const("DESIGN_SIZE") == 0x2A8 and const("DESIGN_SLOTS") == 100
+for name, want in offs.items():
+    ok &= const(name) == want
+    a, n = want, sizes[name]
+    ok &= any(h + 4 <= a and a + n <= h + 4 + ln for h, ln in hashed)
+    ok &= count(mcode, r"mainData \+ pp::" + name + r"\b") == 1
+ok &= count(mcode, r"hooks\.designs\s*=") == 1
+ok &= all(("0x%X" % h) in cur or ("0x%06X" % h) in cur for h, _ in hashed)
+mains = re.findall(r"mainData\s*\+\s*([A-Za-z_:0-9]+)", mcode)
+ok &= sorted(set(m for m in mains if m.startswith("pp::"))) == sorted("pp::" + n for n in offs)
+failed |= not ok
+print(f"[{'OK ' if ok else 'FAIL'}] custom designs: 3 pointers into main.dat (0x1E3958, 0x22A298, 0x97D390), each once, inside hashed regions")
 
 print()
 print("ENGINE UNTOUCHED (apart from the SD folder name and the resident in its path strings)" if not failed else "ENGINE CHECK FAILED")

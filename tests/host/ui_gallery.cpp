@@ -8,6 +8,7 @@
 #include <switch.h>
 
 #include <SDL2/SDL.h>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -56,6 +57,39 @@ static const char* FAV_NAMES[] = {
     "red ornament", "heart crystal",
     "golden toilet", "golden seat", "golden casket", "robot hero", "Nintendo Switch", "wobbling Zipper toy",
     "coelacanth", "stringfish", "golden trout", "barreleye", "golden stag" };
+// A 680-byte design drawn by `kind`: 0 heart, 1 stripes, 2 moon (transparent), 3 cherry blossom,
+// 4 checkerboard, 5 sun, 6 wave, 7 star.
+static void putUtf16(uint8_t* d, uint32_t off, const char* s, int maxChars) {
+    for (int i = 0; s[i] && i < maxChars; i++) { d[off + 2 * i] = (uint8_t)s[i]; d[off + 2 * i + 1] = 0; }
+}
+static std::vector<uint8_t> makeDesign(const char* name, const char* author, int kind) {
+    std::vector<uint8_t> d(DESIGN_SIZE, 0);
+    d[4] = 9;
+    putUtf16(d.data(), DESIGN_NAME_OFF, name, 20);
+    putUtf16(d.data(), DESIGN_TOWN_OFF + 4, "Kiwi", 10);
+    putUtf16(d.data(), DESIGN_PLAYER_OFF + 4, author, 10);
+    const uint8_t pal[30] = { 0xE0, 0x30, 0x40,  0xFF, 0xF4, 0xD0,  0x30, 0x60, 0xC0,  0xF0, 0xD0, 0x40,  0xF6, 0xB8, 0xC8,
+                              0x6A, 0x3A, 0x2A,  0x40, 0xA0, 0x50,  0x2A, 0x2A, 0x3A,  0x9C, 0xD8, 0xF0,  0xF0, 0x80, 0x30 };
+    memcpy(d.data() + DESIGN_PALETTE_OFF, pal, sizeof pal);
+    bool clear = false;
+    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+        const float cx = x - 15.5f, cy = y - 15.5f, r2 = cx * cx + cy * cy;
+        int v;
+        if (kind == 0) { const float fx = cx / 12.f, fy = (y - 13.f) / 12.f, q = fx * fx + fy * fy - 1; v = q * q * q - fx * fx * fy * fy * fy < 0 ? 0 : 1; }
+        else if (kind == 1) v = (y / 8) % 2 ? 2 : 1;
+        else if (kind == 2) { const int a = (x - 16) * (x - 16) + (y - 16) * (y - 16), b = (x - 22) * (x - 22) + (y - 12) * (y - 12); v = a < 140 && b >= 110 ? 3 : DESIGN_CLEAR; }
+        else if (kind == 3) { const float ang = atan2f(cy, cx), rr = 11.f + 3.5f * cosf(5 * ang); v = r2 < 9 ? 3 : r2 < rr * rr ? 4 : 8; }
+        else if (kind == 4) v = ((x / 4) + (y / 4)) % 2 ? 7 : 1;
+        else if (kind == 5) { const float ang = atan2f(cy, cx); v = r2 < 64 ? 9 : (r2 < 196 && cosf(8 * ang) > 0.3f) ? 3 : 8; }
+        else if (kind == 6) v = y > 16 + 4 * sinf(x / 3.f) ? 2 : (y > 12 + 4 * sinf(x / 3.f + 1) ? 8 : 1);
+        else { const float ang = atan2f(cy, cx), rr = 8.f + 6.f * (0.5f + 0.5f * cosf(5 * ang + 1.57f)); v = r2 < rr * rr ? 3 : 7; }
+        if (v == DESIGN_CLEAR) clear = true;
+        designSetPixel(d.data(), x, y, v);
+    }
+    d[DESIGN_USAGE_OFF] = clear ? 0x02 : 0x00; d[DESIGN_USAGE_OFF + 1] = 0xEE;
+    return d;
+}
+
 static const char* LOADOUT_NAMES[] = { "Mining", "Fishing", "Terraforming", "Custom 1", "Custom 2" };
 
 int main(int argc, char** argv) {
@@ -202,7 +236,7 @@ int main(int argc, char** argv) {
     press(ui, ZL); idle(ui);
 
     // Bells & Miles: one value already changed, the number editor open on another.
-    press(ui, R); idle(ui);
+    press(ui, R, 2); idle(ui);
     press(ui, Y); press(ui, RIGHT, 5); press(ui, A); idle(ui);             // wallet + 5,000
     press(ui, DOWN, 2); press(ui, Y); press(ui, UP, 2); idle(ui);          // Nook Miles + 200,000, editor open
     shot("bells-miles");
@@ -240,7 +274,7 @@ int main(int argc, char** argv) {
     // Lists from catalogue.ac: Your lists, one list open, and the Receive screen.
     {
         struct ShowReceiver : Receiver {
-            bool open(std::string& address, int& code, bool& offline) override { offline = false; address = "http://192.168.1.23:8080"; code = 4821; return true; }
+            bool open(std::string& address, int& code, bool& offline, ReceiveKind) override { offline = false; address = "http://192.168.1.23:8080"; code = 4821; return true; }
             void close() override {}
             void poll(const std::function<ReceiveReply(const std::string&)>&) override {}
             bool lockedOut() override { return false; }
@@ -274,6 +308,34 @@ int main(int argc, char** argv) {
         shot("list-receive");
         press(ul, B); idle(ul);
         ul.shutdown();
+    }
+
+    // Designs: three on the SD card, the island flag and My Designs; one put on the flag (pending).
+    {
+        std::vector<uint8_t> slots(DESIGN_SLOTS * DESIGN_SIZE, 0), flag(DESIGN_SIZE, 0), edited(DESIGN_SLOTS, 1);
+        const struct { const char* name; int kind; } mine[] = { { "Kimono", 3 }, { "Picnic", 4 }, { "Beach towel", 6 }, { "Sunny", 5 },
+                                                                 { "Navy shirt", 1 }, { "Lucky star", 7 }, { "Path", 4 } };
+        for (int i = 0; i < 7; i++) { const std::vector<uint8_t> d = makeDesign(mine[i].name, "Pierre", mine[i].kind); memcpy(slots.data() + i * DESIGN_SIZE, d.data(), DESIGN_SIZE); }
+        { const std::vector<uint8_t> f = makeDesign("Island", "Pierre", 6); memcpy(flag.data(), f.data(), DESIGN_SIZE); }
+        const std::string ddir = sd + "designs";
+        storeDesignFile(ddir, makeDesign("Cherry blossom", "Ana", 3).data());
+        storeDesignFile(ddir, makeDesign("Heart", "Ana", 0).data());
+        storeDesignFile(ddir, makeDesign("Moon", "Leo", 2).data());
+        EngineHooks hd = h;
+        hd.designs = Designs(slots.data(), flag.data(), edited.data());
+        hd.owner.valid = true;
+        memcpy(hd.owner.player + 4, "P\0i\0e\0r\0r\0e\0", 12);
+        hd.designsDir = ddir;
+        hd.info = [&](InfoData& d) {
+            d.saveSizeOk = true; d.personalSize = 0x74A40; d.mainSize = 0x9B0E90;
+            d.pRegOk = d.pRegCount = 2; d.mRegOk = d.mRegCount = 19; d.poisonAllZero = true;
+            d.backupPersonal = d.backupMain = d.sessionPersonal = d.sessionMain = 1;
+        };
+        Ui ud; ud.init(ren, sd); ud.start(hd); idle(ud);
+        press(ud, R, 3); press(ud, DOWN); press(ud, Y); idle(ud);      // Cherry blossom on the flag
+        settle(ud);
+        shot("designs");
+        ud.shutdown();
     }
 
     // Pockets with the two upgrades (40 slots): the grid grows to 4 columns.

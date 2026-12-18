@@ -1,7 +1,13 @@
 // ACNH Power Pockets - custom designs. See pp_designs.h.
 #include "pp_designs.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
 #include <cstring>
+
+#include <dirent.h>
+#include <sys/stat.h>
 
 namespace pp {
 
@@ -194,6 +200,66 @@ bool placeDesign(const Designs& d, int t, const uint8_t* file, const DesignOwner
     memcpy(dst, tmp, DESIGN_SIZE);
     if (t < DESIGN_SLOTS) d.edited[t] = 0;
     return true;
+}
+
+// ---- the designs folder ----
+static bool designExt(const std::string& n) {
+    if (n.size() < 6 || n[0] == '.') return false;
+    std::string e = n.substr(n.size() - 5);
+    for (char& c : e) c = (char)tolower((unsigned char)c);
+    return e == ".acnh" || (e.substr(1) == ".nhd");
+}
+static bool readSmall(const std::string& path, std::vector<uint8_t>& out) {
+    out.clear();
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    uint8_t buf[DESIGN_PRO_SIZE + 1];
+    size_t n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    out.assign(buf, buf + n);
+    return true;
+}
+std::vector<DesignFile> loadDesignFiles(const std::string& dir) {
+    std::vector<DesignFile> files;
+    DIR* d = opendir(dir.c_str());
+    if (!d) return files;
+    std::vector<std::string> names;
+    while (struct dirent* e = readdir(d)) if (designExt(e->d_name)) names.push_back(e->d_name);
+    closedir(d);
+    std::sort(names.begin(), names.end());
+    if ((int)names.size() > DESIGN_FILES_MAX) names.resize(DESIGN_FILES_MAX);
+    for (const std::string& n : names) {
+        DesignFile f;
+        f.file = n;
+        if (readSmall(dir + "/" + n, f.data)) f.result = checkDesignFile(f.data.data(), f.data.size());
+        files.push_back(f);
+    }
+    return files;
+}
+std::string storeDesignFile(const std::string& dir, const uint8_t* d) {
+    if (!d || checkDesignFile(d, DESIGN_SIZE) != DF_OK || designBlank(d)) return std::string();
+    struct stat st;
+    if (stat(dir.c_str(), &st) != 0 && mkdir(dir.c_str(), 0777) != 0) return std::string();
+    const std::string full = designFileName(designName(d));             // "<name>.acnh"
+    const std::string stem = full.substr(0, full.size() - 5);
+    for (int k = 1; k < 100; k++) {
+        const std::string file = k == 1 ? full : stem + " (" + std::to_string(k) + ").acnh";
+        const std::string path = dir + "/" + file;
+        std::vector<uint8_t> had;
+        if (readSmall(path, had)) {
+            if (had.size() == DESIGN_SIZE && memcmp(had.data(), d, DESIGN_SIZE) == 0) return file;
+            continue;                                                 // another design: next name
+        }
+        const std::string tmp = path + ".tmp";
+        FILE* f = fopen(tmp.c_str(), "wb");
+        if (!f) return std::string();
+        bool ok = fwrite(d, 1, DESIGN_SIZE, f) == DESIGN_SIZE;
+        ok = fclose(f) == 0 && ok;
+        ok = ok && ::rename(tmp.c_str(), path.c_str()) == 0;
+        if (!ok) { ::remove(tmp.c_str()); return std::string(); }
+        return file;
+    }
+    return std::string();
 }
 
 } // namespace pp

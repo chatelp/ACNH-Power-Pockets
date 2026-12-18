@@ -59,6 +59,33 @@ static const char* FAV_NAMES[] = {
     "golden watering can", "crown (No Variations)", "royal crown (No Variations)" };
 static const char* LOADOUT_NAMES[] = { "Mining", "Fishing", "Terraforming", "Custom 1", "Custom 2" };
 
+// A 680-byte design: a name, an author, 4 colours, and a picture chosen by `kind`
+// (0 heart, 1 stripes, 2 moon on transparency).
+static void putUtf16(uint8_t* d, uint32_t off, const char* s, int maxChars) {
+    for (int i = 0; s[i] && i < maxChars; i++) { d[off + 2 * i] = (uint8_t)s[i]; d[off + 2 * i + 1] = 0; }
+}
+static std::vector<uint8_t> makeDesign(const char* name, const char* author, int kind) {
+    std::vector<uint8_t> d(DESIGN_SIZE, 0);
+    d[4] = 9;
+    putUtf16(d.data(), DESIGN_NAME_OFF, name, 20);
+    putUtf16(d.data(), DESIGN_TOWN_OFF + 4, "Kiwi", 10);
+    putUtf16(d.data(), DESIGN_PLAYER_OFF + 4, author, 10);
+    const uint8_t pal[12] = { 0xE0, 0x30, 0x40, 0xFF, 0xF4, 0xD0, 0x30, 0x60, 0xC0, 0xF0, 0xD0, 0x40 };
+    memcpy(d.data() + DESIGN_PALETTE_OFF, pal, sizeof pal);
+    bool clear = false;
+    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+        int v;
+        if (kind == 0) { const float fx = (x - 15.5f) / 12.f, fy = (y - 13.f) / 12.f, q = fx * fx + fy * fy - 1; v = q * q * q - fx * fx * fy * fy * fy < 0 ? 0 : 1; }
+        else if (kind == 1) v = (y / 8) % 2 ? 2 : 1;
+        else { const int a = (x - 16) * (x - 16) + (y - 16) * (y - 16), b = (x - 22) * (x - 22) + (y - 12) * (y - 12); v = a < 140 && b >= 110 ? 3 : DESIGN_CLEAR; }
+        if (v == DESIGN_CLEAR) clear = true;
+        designSetPixel(d.data(), x, y, v);
+    }
+    d[DESIGN_USAGE_OFF] = clear ? 0x02 : 0x00; d[DESIGN_USAGE_OFF + 1] = 0xEE;
+    return d;
+}
+static std::string b64(const std::vector<uint8_t>& d) { return base64Encode(d.data(), d.size()); }
+
 struct FakeReceiver : Receiver {
     bool on = true, isOpen = false, locked = false; int opens = 0, closes = 0;
     std::deque<std::string> inbox; std::vector<ReceiveReply> replies;
@@ -297,8 +324,8 @@ int main(int argc, char** argv) {
         press(ui, DOWN); idle(ui);
     }
 
-    // Bells & Miles: wallet +3,000 via the stepper.
-    press(ui, R); idle(ui);
+    // Bells & Miles (after Designs, tested on their own below): wallet +3,000 via the stepper.
+    press(ui, R, 2); idle(ui);
     press(ui, Y); press(ui, RIGHT, 3); idle(ui);
     shot("money-stepper");
     press(ui, A); idle(ui);
@@ -406,7 +433,7 @@ int main(int argc, char** argv) {
     press(ui, UP, 4); idle(ui);
 
     // Discard: change, then minus.
-    press(ui, L, 6); idle(ui);
+    press(ui, L, 7); idle(ui);
     press(ui, DOWN, 2); press(ui, A); idle(ui);
     int clearIdx = 7;                                        // "Clear slot" is the last entry (9 entries)
     press(ui, DOWN, clearIdx + 1); press(ui, A); idle(ui);
@@ -482,9 +509,9 @@ int main(int argc, char** argv) {
         // A 40-slot loadout, previewed in 4 columns.
         CHECK(loadoutWrite((sd + "l_1.dat").c_str(), x.pockets));
         CHECK(fileSize((sd + "l_1.dat").c_str()) == 320);
-        press(u, R, 5); press(u, DOWN); idle(u);
+        press(u, R, 6); press(u, DOWN); idle(u);
         shot("loadouts-40-slots");
-        press(u, L, 5); idle(u);
+        press(u, L, 6); idle(u);
         u.shutdown();
 
         // The same pockets with 30 slots: the cherry in slot 40 is locked and the
@@ -495,7 +522,7 @@ int main(int argc, char** argv) {
         y.pockets = Pockets(pk3, bag, 30); y.vals = vv;
         Ui u3; u3.init(ren, sd); u3.start(y); idle(u3);
         shot("pockets-30-slots");
-        press(u3, R, 5); press(u3, DOWN); idle(u3);
+        press(u3, R, 6); press(u3, DOWN); idle(u3);
         shot("loadouts-40-in-30-slots");
         press(u3, Y); idle(u3);                                  // load: refused with an error dialog
         shot("loadouts-too-big-refused");
@@ -613,10 +640,10 @@ int main(int argc, char** argv) {
         CHECK(slotEmpty(pk, 1));
         press(u, MINUS); press(u, RIGHT); press(u, A); idle(u);
         CHECK(!slotEmpty(pk, 1));                               // discard goes back to the real console state
-        press(u, R, 6); press(u, A); idle(u);
+        press(u, R, 7); press(u, A); idle(u);
         shot("fault-restore-blocked-untrusted");
         CHECK(restoreN == 0 && checkN == 0);
-        press(u, A); press(u, L, 6); idle(u);
+        press(u, A); press(u, L, 7); idle(u);
 
         // NAND write failed: pending kept, nothing re-based. Then a good Apply re-bases.
         sessionOk = true; applyRes = ER_NAND_FAILED;
@@ -632,7 +659,7 @@ int main(int argc, char** argv) {
 
         // Backup check fails: the restore block is never reached (I8).
         checkRes = BC_CORRUPT;
-        press(u, R, 6); press(u, A); idle(u);
+        press(u, R, 7); press(u, A); idle(u);
         CHECK(checkN == 1 && restoreN == 0);
         press(u, A); idle(u);
         // Pre-edit restore: the copy over backup_*.dat fails => nothing restored, regular restore blocked.
@@ -663,11 +690,11 @@ int main(int argc, char** argv) {
         press(u, A); idle(u); press(u, A); idle(u);              // Doctor again: blocked dialog, closed
         press(u, UP, 2); press(u, A); idle(u); press(u, A); idle(u);   // restore: blocked
         CHECK(doctorN == 1 && restoreN == 2);
-        press(u, L, 6); press(u, DOWN); idle(u);
+        press(u, L, 7); press(u, DOWN); idle(u);
         uint8_t keep[POCKETS_BYTES]; memcpy(keep, pk, sizeof keep);
         press(u, A); press(u, UP); press(u, A); idle(u);         // Clear slot 2: refused
         press(u, A); idle(u);
-        press(u, R, 3); press(u, Y); idle(u); press(u, A); idle(u);     // money stepper: refused
+        press(u, R, 4); press(u, Y); idle(u); press(u, A); idle(u);     // money stepper: refused
         CHECK(memcmp(keep, pk, sizeof pk) == 0 && vv[0] == 100 && applyN == 3);
         u.shutdown();
     }
@@ -691,7 +718,7 @@ int main(int argc, char** argv) {
         press(u, A); press(u, UP); press(u, A); idle(u); press(u, A);                    // Clear slot
         press(u, A); press(u, DOWN, 2); press(u, A); idle(u); press(u, A);               // Quantity
         press(u, R); press(u, Y); press(u, Y); idle(u); press(u, A);                     // take a favorite, place it
-        press(u, R, 4); press(u, Y); idle(u); press(u, A);                               // load a loadout
+        press(u, R, 5); press(u, Y); idle(u); press(u, A);                               // load a loadout
         press(u, L, 2); press(u, Y); idle(u); press(u, A);                               // money stepper
         press(u, A); press(u, DOWN, 2); press(u, A); idle(u); press(u, A);               // Set to max
         press(u, R, 3);
@@ -734,6 +761,79 @@ int main(int argc, char** argv) {
         ui.shutdown();
     }
 
+    // Custom designs: the SD card's designs, the island flag and My Designs (pointers into a fake main.dat).
+    {
+        std::vector<uint8_t> slots(DESIGN_SLOTS * DESIGN_SIZE, 0), flag(DESIGN_SIZE, 0), edited(DESIGN_SLOTS, 1);
+        const std::vector<uint8_t> old0 = makeDesign("Old shirt", "Marie", 1), old1 = makeDesign("Sign", "Marie", 0), flag0 = makeDesign("Island", "Marie", 1);
+        memcpy(slots.data(), old0.data(), DESIGN_SIZE);
+        memcpy(slots.data() + DESIGN_SIZE, old1.data(), DESIGN_SIZE);
+        memcpy(flag.data(), flag0.data(), DESIGN_SIZE);
+        const std::vector<uint8_t> slots0 = slots, flagOrig = flag, edited0 = edited;
+        const std::string ddir = sd + "designs";
+        const std::vector<uint8_t> heart = makeDesign("Heart", "Ana", 0), moon = makeDesign("Moon flag", "Ana", 2);
+        CHECK(storeDesignFile(ddir, heart.data()) == "Heart.acnh" && storeDesignFile(ddir, moon.data()) == "Moon flag.acnh");
+        { FILE* f = fopen((ddir + "/Zz pro.nhd").c_str(), "wb"); std::vector<uint8_t> pro(DESIGN_PRO_SIZE, 1); fwrite(pro.data(), 1, pro.size(), f); fclose(f); }
+        EngineHooks hd = h;
+        hd.designs = Designs(slots.data(), flag.data(), edited.data());
+        hd.owner.valid = true;
+        memcpy(hd.owner.town, "\x11\x22\x33\x44K\0i\0w\0i\0", 12);
+        memcpy(hd.owner.player, "\x55\x66\x77\x88P\0i\0p\0", 10);
+        hd.designsDir = ddir; hd.receiver = &rx;
+        int applied = 0;
+        hd.apply = [&]() { applied++; return ER_OK; };
+        Ui ui; ui.init(ren, sd); ui.start(hd); idle(ui);
+        press(ui, R, 3); idle(ui);                                // Pockets > Favorites > Catalog > Designs
+        shot("designs");
+        press(ui, DOWN); press(ui, Y); idle(ui);                  // Heart: Y puts it on the flag
+        shot("designs-on-flag");
+        CHECK(designName(flag.data()) == "Heart" && designAuthor(flag.data()) == "Pip" && memcmp(flag.data() + DESIGN_TOWN_OFF, "\x11\x22\x33\x44", 4) == 0);
+        CHECK(memcmp(slots.data(), slots0.data(), slots.size()) == 0 && edited == edited0);   // only the flag
+        press(ui, B); press(ui, DOWN); press(ui, A); idle(ui);    // back to the SD card list; Moon flag: its menu
+        shot("designs-file-menu");
+        press(ui, DOWN); press(ui, A); idle(ui);                  // Put in My Designs...: the first empty slot
+        shot("designs-placing");
+        press(ui, LEFT, 2); press(ui, A); idle(ui);               // slot 1 holds "Old shirt": asked first
+        shot("designs-replace");
+        CHECK(designName(slots.data()) == "Old shirt");
+        press(ui, A); idle(ui);                                   // Replace
+        CHECK(designName(slots.data()) == "Moon flag" && edited[0] == 0 && edited[1] == 1);
+        CHECK(designHasClear(slots.data()) && slots[DESIGN_USAGE_OFF] == 0x02);
+        press(ui, A); idle(ui);
+        shot("designs-target-menu");
+        press(ui, B); idle(ui);
+        press(ui, PLUS); idle(ui);
+        shot("review-designs");
+        press(ui, UP, 2); press(ui, A); press(ui, A); idle(ui);   // the flag's row > Revert this change
+        CHECK(memcmp(flag.data(), flagOrig.data(), DESIGN_SIZE) == 0 && designName(slots.data()) == "Moon flag");
+        press(ui, B); idle(ui);
+        press(ui, MINUS); press(ui, RIGHT); press(ui, A); idle(ui);   // Discard all: My Design 1 and its edited byte back
+        CHECK(slots == slots0 && edited == edited0 && flag == flagOrig && applied == 0);
+        // Receive a design from the page: kept on the SD card, nothing placed.
+        press(ui, LEFT); press(ui, UP, 2); press(ui, A); idle(ui);   // to the SD card list, row 0: Receive
+        CHECK(rx.isOpen && rx.kind == RK_DESIGN);
+        shot("designs-receive");
+        const size_t r0 = rx.replies.size();
+        rx.inbox.push_back(b64(makeDesign("Star", "Leo", 2)));
+        rx.inbox.push_back("not base64!");
+        { std::vector<uint8_t> pro(DESIGN_PRO_SIZE, 1); rx.inbox.push_back(b64(pro)); }
+        rx.inbox.push_back(b64(std::vector<uint8_t>(DESIGN_SIZE, 0)));
+        idle(ui);
+        CHECK(rx.replies.size() == r0 + 4 && rx.replies[r0].ok && !rx.replies[r0 + 1].ok && !rx.replies[r0 + 2].ok && !rx.replies[r0 + 3].ok);
+        shot("designs-received");
+        press(ui, B); idle(ui);
+        CHECK(loadDesignFiles(ddir).size() == 4 && slots == slots0 && flag == flagOrig);
+        shot("designs-after-receive");
+        // Save to the SD card: what is on the island becomes a file.
+        press(ui, RIGHT); press(ui, RIGHT); press(ui, A); press(ui, DOWN); press(ui, A); idle(ui);   // "Sign" (My Design 2)
+        CHECK(fileSize((ddir + "/Sign.acnh").c_str()) == (long)DESIGN_SIZE);
+        // An unusable file: Y and the menu say why.
+        press(ui, LEFT, 2); press(ui, DOWN, 2); idle(ui);         // Zz pro.nhd
+        press(ui, Y); idle(ui);
+        shot("designs-pro-file");
+        CHECK(slots == slots0 && flag == flagOrig);
+        ui.shutdown();
+    }
+
     // The island's other residents: the first one with ZL / ZR in the help bar, another one read-only.
     {
         EngineHooks h0 = h;
@@ -748,9 +848,9 @@ int main(int argc, char** argv) {
         hv.resident = 1; hv.editSupported = false; hv.loanUnknown = true;
         u0.start(hv); idle(u0);
         shot("residents-view");
-        press(u0, R, 3); idle(u0);                                    // Bells & Miles
+        press(u0, R, 4); idle(u0);                                    // Bells & Miles
         shot("residents-view-money");
-        press(u0, L, 3); idle(u0);
+        press(u0, L, 4); idle(u0);
         asked = -1; press(u0, ZR); idle(u0); CHECK(asked == 3);
         asked = -1; press(u0, ZL); idle(u0); CHECK(asked == 0);
         u0.shutdown();

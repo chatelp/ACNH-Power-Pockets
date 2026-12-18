@@ -9,7 +9,7 @@ namespace S {
 static const char* const APP_TITLE        = "ACNH Power Pockets";
 
 // Panels (tabs)
-static const char* const TAB[7] = { "Pockets", "Favorites", "Catalog", "Bells & Miles", "Turnips", "Loadouts", "System" };
+static const char* const TAB[8] = { "Pockets", "Favorites", "Catalog", "Designs", "Bells & Miles", "Turnips", "Loadouts", "System" };
 
 // Header
 static const char* const HOLDING_NONE     = "Holding: \xE2\x80\x94";           // "Holding: —"
@@ -262,7 +262,7 @@ static const char* const M_REVERT_CHANGE = "Revert this change";
 static const char* const M_GO_TO       = "Go to item";
 
 static const char* const D_DISCARD_TITLE_FMT = "Discard %d change%s?";
-static const char* const D_DISCARD_BODY = "Pockets and money go back to the loaded state. Nothing is written.";
+static const char* const D_DISCARD_BODY = "Pockets, money and designs go back to the loaded state. Nothing is written.";
 static const char* const T_DISCARDED   = "Changes discarded";
 static const char* const T_NO_CHANGES  = "No changes to discard";
 static const char* const D_QUIT_TITLE_FMT = "Quit with %d change%s not applied?";
@@ -428,6 +428,59 @@ static const char* const U_E_PACKAGE   = "The package isn't what this app expect
 static const char* const U_E_SD        = "The SD card couldn't be written (full or damaged?). Nothing was installed.";
 static const char* const U_N_UPDATED_FMT = "Updated to version %s";
 static const char* const U_N_ROLLEDBACK = "The update didn't finish: the previous version was put back";
+
+// Designs (My Designs and the island flag)
+static const char* const DS_BANNER     = "Designs received on the SD card \xC2\xB7 putting one on the island is a pending change";
+static const char* const DS_RX_ENTRY   = "Receive a design\xE2\x80\xA6";
+static const char* const DS_RX_NOTE    = "draw, open a file or scan a QR code on your phone";
+static const char* const DS_BY_FMT     = "by %s \xC2\xB7 %s";
+static const char* const DS_NO_AUTHOR  = "no author";
+static const char* const DS_BAD_SIZE   = "Not a design file (a design is 680 bytes)";
+static const char* const DS_BAD_PRO    = "PRO design: only normal designs can be used";
+static const char* const DS_BAD_NAME   = "Unreadable name: not a design file";
+static const char* const DS_NONE       = "No design on the SD card yet";
+static const char* const DS_FLAG       = "Island flag";
+static const char* const DS_SLOT_FMT   = "My Design %d";
+static const char* const DS_EMPTY      = "Empty";
+static const char* const DS_UNNAMED    = "(no name)";
+static const char* const DS_WAS_FMT    = "was \"%s\"";
+static const char* const DS_PLACING_FMT = "Choose where \"%s\" goes \xC2\xB7 A puts it there \xC2\xB7 B cancels";
+static const char* const DS_RO         = "Designs can't be changed on this save";
+static const char* const M_DS_FLAG     = "Put on the island flag";
+static const char* const M_DS_SLOT     = "Put in My Designs\xE2\x80\xA6";
+static const char* const M_DS_DELETE   = "Delete from the SD card";
+static const char* const M_DS_SAVE     = "Save to the SD card";
+static const char* const M_DS_REVERT   = "Revert this change";
+static const char* const M_DS_EMPTY_R  = "this slot is empty";
+static const char* const M_DS_NOCHANGE = "nothing changed here";
+static const char* const D_DS_REPLACE_FMT = "Replace \"%s\" in %s?";
+static const char* const D_DS_REPLACE_B1 = "The design there now is replaced when you apply. Until then, Discard or Revert brings it back.";
+static const char* const D_DS_REPLACE_B2 = "To keep a copy, save it to the SD card first.";
+static const char* const B_DS_SAVE_FIRST = "Save it, then replace";
+static const char* const D_DS_DEL_FMT  = "Delete \"%s\" from the SD card?";
+static const char* const D_DS_DEL_BODY = "The file is deleted. Designs already put on the island stay there.";
+static const char* const T_DS_FLAG_FMT = "\"%s\" is on the island flag (pending). It shows if the flag already uses a custom design.";
+static const char* const T_DS_SLOT_FMT = "\"%s\" is in %s (pending)";
+static const char* const T_DS_SAVED_FMT = "Saved to the SD card as %s";
+static const char* const T_DS_SAVE_ERR = "The SD card couldn't be written";
+static const char* const T_DS_DELETED  = "Design deleted from the SD card";
+static const char* const T_DS_REVERTED = "Change reverted";
+static const char* const T_DS_BAD      = "This file can't be used";
+static const char* const REVIEW_GROUP_DESIGNS = "DESIGNS";
+static const char* const M_GO_TO_DESIGN = "Go to design";
+static const char* const H_PUT_FLAG    = "On the flag";
+static const char* const H_PUT_HERE    = "Put here";
+static const char* const DS_RX_TITLE   = "Receive a design";
+static const char* const DS_RX_HINT    = "Draw one, open an .acnh file or scan a QR code. B stops receiving.";
+static const char* const DS_RX_WAITING = "Waiting for a design\xE2\x80\xA6";
+static const char* const DS_RX_GOT_FMT = "Received \"%s\"";
+static const char* const DS_RX_OK_FMT  = "\"%s\" is on the console. Put it on the island flag or in My Designs from the Designs panel.";
+static const char* const DS_RX_NOT     = "This isn't a design.";
+static const char* const DS_RX_PRO     = "This is a PRO design: only normal designs can be used for now.";
+static const char* const DS_RX_BLANK   = "This design is empty.";
+static const char* const DS_RX_SD      = "The console couldn't save it on the SD card.";
+static const char* const DS_RX_E_OFFLINE = "The console isn't connected to a network. Connect it in the System Settings, on the same Wi-Fi as your phone, or copy .acnh files into switch/acnh_power_pockets/designs/ on the SD card.";
+static const char* const DS_RX_E_START = "The receiving server couldn't start. Copy .acnh files into switch/acnh_power_pockets/designs/ on the SD card instead.";
 
 // Info pane
 static const char* const INFO_TITLE    = "Info";

@@ -21,6 +21,7 @@
 #include "pp_update.h"
 #include "pp_lists.h"
 #include "pp_receive.h"
+#include "pp_designs.h"
 
 namespace pp {
 
@@ -110,7 +111,11 @@ struct EngineHooks {
     ImportedLists* lists = nullptr;       // optional: catalogue.ac lists (Catalog > Your lists)
     const ClothingIds* clothing = nullptr;
     std::string listsDir;                 // sdmc:/switch/acnh_power_pockets/lists
-    Receiver* receiver = nullptr;         // optional: Catalog > Your lists > Receive
+    Receiver* receiver = nullptr;         // optional: Catalog > Your lists > Receive, Designs > Receive
+    // ---- Custom designs: pointers into the decrypted main.dat, like the pockets (invariant I1) ----
+    Designs designs;                      // empty unless the save layout is known (editSupported)
+    DesignOwner owner;                    // the player (personal.dat): a design put on the island becomes theirs
+    std::string designsDir;               // sdmc:/switch/acnh_power_pockets/designs
     std::string startupNote;              // toast shown at launch (result of an update)
     bool startupWarn = false;
 

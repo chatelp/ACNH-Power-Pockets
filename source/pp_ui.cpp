@@ -63,7 +63,7 @@ static const int DROW_H = 64, DROW_PITCH = 68;
 static const uint32_t TOAST_MS = 3000, HOLD_CONFIRM_MS = 1500;
 static const int ACCEL_FRAMES = 120;                    // ~2 s at 60 fps
 
-enum Panel { P_POCKETS, P_FAVS, P_CATALOG, P_MONEY, P_TURNIPS, P_LOADOUTS, P_SYSTEM, P_COUNT };
+enum Panel { P_POCKETS, P_FAVS, P_CATALOG, P_DESIGNS, P_MONEY, P_TURNIPS, P_LOADOUTS, P_SYSTEM, P_COUNT };
 enum ToastKind { T_OK, T_INFO, T_WARN, T_ERR };
 enum Icon { IC_STAR = 0, IC_CHECK, IC_WARN, IC_LOCK, IC_LOCK_LIGHT, IC_CROSS };
 
@@ -86,7 +86,7 @@ struct DialogButton {
     std::function<void()> run;
 };
 struct ReviewRow {
-    int kind = 0;           // 0 header, 1 slot, 2 value
+    int kind = 0;           // 0 header, 1 slot, 2 value, 3 design (idx: target)
     int slot = 0, idx = 0;
     uint16_t beforeId = ID_EMPTY, afterId = ID_EMPTY;
     std::string target, before, after;
@@ -119,6 +119,7 @@ struct Modal {
     // receive
     std::string address, status;
     int code = 0;
+    ReceiveKind rx = RK_LIST;
 };
 
 struct Hand { bool valid = false; uint16_t id = ID_EMPTY; int qty = 1; };
@@ -168,6 +169,11 @@ struct Ui::Impl {
     std::vector<CollectionGroup> allG;
     std::vector<UserEntry> userEntries;
     bool userGroup = false;
+    // Designs panel: zone 0 the designs on the SD card (row 0: Receive), zone 1 the island
+    // (target 0..99 My Designs, 100 the flag). placing >= 0: a file waits for its target.
+    DesignBase dbase;
+    std::vector<DesignFile> dfiles;
+    int dzone = 0, dtarget = DESIGN_FLAG, placing = -1;
     LoadoutInfo lo[8];
     InfoData info;
     bool infoValid = false;
@@ -202,7 +208,14 @@ struct Ui::Impl {
         int m = maxQty(id);
         return m < QTY_MAX || (e && e->limits && e->limits->maxOf(id) >= QTY_MAX) ? fmt(S::STACKS_TO_FMT, m) : std::string();
     }
-    int pending() const { return ready() ? pendingCount(base, e->pockets, e->vals) : 0; }
+    bool designsOn() const { return ready() && e->designs.valid() && dbase.valid; }
+    int pendingDesignCount() const { return designsOn() ? pendingDesigns(dbase, e->designs) : 0; }
+    int pending() const { return ready() ? pendingCount(base, e->pockets, e->vals) + pendingDesignCount() : 0; }
+    // The loaded state becomes the reference (launch, after Apply, Restore or Doctor).
+    void snapshotAll() {
+        snapshotBase(base, e->pockets, e->vals);
+        snapshotDesigns(dbase, e->designs);
+    }
 
     std::string itemName(uint16_t id) const {
         if (id == ID_EMPTY) return S::EMPTY;
@@ -395,6 +408,7 @@ struct Ui::Impl {
                 case P_POCKETS: drawPockets(); break;
                 case P_FAVS: drawFavorites(); break;
                 case P_CATALOG: drawCatalog(); break;
+                case P_DESIGNS: drawDesigns(); break;
                 case P_MONEY: drawMoney(); break;
                 case P_TURNIPS: drawTurnips(); break;
                 case P_LOADOUTS: drawLoadouts(); break;
@@ -436,6 +450,7 @@ struct Ui::Impl {
         if (!ready()) return false;
         if (p == P_POCKETS) return pendingPockets(base, e->pockets) > 0;
         if (p == P_MONEY) return pendingVals(base, e->vals) > 0;
+        if (p == P_DESIGNS) return pendingDesignCount() > 0;
         return false;
     }
 
@@ -445,13 +460,15 @@ struct Ui::Impl {
         keycap("R", 1192, 100, false, !modals.empty());
         for (int i = 0; i < P_COUNT; i++) {
             bool act = i == panel;
-            SDL_Rect r = act ? SDL_Rect{ 104 + i * 154, 92, 150, 52 } : SDL_Rect{ 104 + i * 154, 96, 150, 48 };
+            SDL_Rect r = act ? SDL_Rect{ 104 + i * 135, 92, 131, 52 } : SDL_Rect{ 104 + i * 135, 96, 131, 48 };
             fill({ r.x + 4, r.y, r.w - 8, r.h }, act ? C::panel : C::tabIdle);
             fill({ r.x, r.y + 4, r.w, r.h - 4 }, act ? C::panel : C::tabIdle);
-            int tw = textWidth(fSmall, S::TAB[i]);
-            int tx = r.x + (r.w - tw) / 2 - (panelHasPending(i) ? 10 : 0);
+            const int tw = textWidth(fSmall, S::TAB[i]);
+            const bool dot = panelHasPending(i), beside = dot && tw + 20 <= r.w - 12;   // a long label: the dot goes in the corner
+            const int tx = r.x + (r.w - tw) / 2 - (beside ? 10 : 0);
             text(fSmall, S::TAB[i], act ? C::woodDark : C::selectInk, tx, r.y + (r.h - fontH(fSmall)) / 2);
-            if (panelHasPending(i)) fill({ tx + tw + 12, r.y + r.h / 2 - 4, 8, 8 }, C::modified);
+            if (beside) fill({ tx + tw + 12, r.y + r.h / 2 - 4, 8, 8 }, C::modified);
+            else if (dot) fill({ r.x + r.w - 14, r.y + 6, 8, 8 }, C::modified);
         }
     }
 
@@ -1163,21 +1180,40 @@ struct Ui::Impl {
         d.buttons.push_back(no); d.buttons.push_back(yes);
         push(d);
     }
-    void openReceive() {
+    void openReceive(ReceiveKind kind = RK_LIST) {
         if (!e->receiver) return;
-        Modal m; m.kind = Modal::RECEIVE; m.title = S::RX_TITLE;
+        const bool ds = kind == RK_DESIGN;
+        Modal m; m.kind = Modal::RECEIVE; m.title = ds ? S::DS_RX_TITLE : S::RX_TITLE; m.rx = kind;
         bool offline = false;
-        if (!e->receiver->open(m.address, m.code, offline, RK_LIST)) {
-            std::string msg = offline ? S::RX_E_OFFLINE : S::RX_E_START;
+        if (!e->receiver->open(m.address, m.code, offline, kind)) {
+            std::string msg = offline ? (ds ? S::DS_RX_E_OFFLINE : S::RX_E_OFFLINE) : (ds ? S::DS_RX_E_START : S::RX_E_START);
             const std::string why = e->receiver->error();
             if (!offline && !why.empty()) msg += " (" + why + ")";
             showError(msg, S::RX_ERR_TITLE);
             return;
         }
-        m.status = S::RX_WAITING;
+        m.status = ds ? S::DS_RX_WAITING : S::RX_WAITING;
         push(m);
     }
+    // A design from the page: 680 bytes in base64, kept on the SD card (nothing is placed).
+    ReceiveReply receivedDesign(const std::string& text, Modal& m) {
+        std::vector<uint8_t> b;
+        if (!base64Decode(text, b)) return { false, S::DS_RX_NOT };
+        const DesignFileResult r = checkDesignFile(b.data(), b.size());
+        if (r == DF_PRO) return { false, S::DS_RX_PRO };
+        if (r != DF_OK) return { false, S::DS_RX_NOT };
+        if (designBlank(b.data())) return { false, S::DS_RX_BLANK };
+        const std::string file = storeDesignFile(e->designsDir, b.data());
+        if (file.empty()) return { false, S::DS_RX_SD };
+        refreshDesignFiles();
+        for (size_t i = 0; i < dfiles.size(); i++) if (dfiles[i].file == file) { focus[P_DESIGNS] = (int)i + 1; dzone = 0; }
+        const std::string nm = designLabel(b.data());
+        m.status = fmt(S::DS_RX_GOT_FMT, nm.c_str());
+        setToast(T_OK, m.status);
+        return { true, fmt(S::DS_RX_OK_FMT, nm.c_str()) };
+    }
     ReceiveReply received(const std::string& text, Modal& m) {
+        if (m.rx == RK_DESIGN) return receivedDesign(text, m);
         std::vector<ImportedList> got; ListStats st;
         int replaced = 0;
         const ListResult r = e->lists->add(e->listsDir, text, items(), *e->clothing, got, st, replaced);
@@ -1224,8 +1260,9 @@ struct Ui::Impl {
         SDL_Rect cr = { r.x + 140, r.y + 200, 220, 64 };
         fillRound(cr, 4, C::selectBg);
         textC(fDisplay, fmt("%04d", m.code), C::selectInk, cr);
-        textC(fBody, fit(fBody, m.status, r.w - 64), m.status == S::RX_WAITING ? C::textSecond : C::ok, { r.x + 32, r.y + 288, r.w - 64, 36 });
-        text(fSmall, fit(fSmall, S::RX_HINT, r.w - 64), C::textSecond, r.x + 32, r.y + 344);
+        const bool waiting = m.status == S::RX_WAITING || m.status == S::DS_RX_WAITING;
+        textC(fBody, fit(fBody, m.status, r.w - 64), waiting ? C::textSecond : C::ok, { r.x + 32, r.y + 288, r.w - 64, 36 });
+        text(fSmall, fit(fSmall, m.rx == RK_DESIGN ? S::DS_RX_HINT : S::RX_HINT, r.w - 64), C::textSecond, r.x + 32, r.y + 344);
     }
     void catalogInput(uint64_t down, uint64_t nav) {
         if (browsing) {
@@ -1257,6 +1294,252 @@ struct Ui::Impl {
         uint16_t id = (uint16_t)results[f - 1];
         if (down & HidNpadButton_Y) { const int lq = listQty(id); setHand(id, lq > 0 ? lq : hand.valid ? hand.qty : 1, true); }
         else takeMenu(id, false);
+    }
+
+    // -------------------------------- Designs ------------------------------
+    // Received designs (.acnh / .nhd on the SD card) go on the island flag or in My Designs.
+    // Placing one copies 680 bytes into the decrypted main.dat (a pending change, like a slot).
+    std::string targetName(int t) const { return t == DESIGN_FLAG ? std::string(S::DS_FLAG) : fmt(S::DS_SLOT_FMT, t + 1); }
+    std::string designLabel(const uint8_t* d) const {
+        if (!d || designBlank(d)) return S::DS_EMPTY;
+        const std::string n = designName(d);
+        return n.empty() ? std::string(S::DS_UNNAMED) : n;
+    }
+    std::string fileReason(const DesignFile& f) const {
+        return f.result == DF_PRO ? S::DS_BAD_PRO : f.result == DF_NAME ? S::DS_BAD_NAME : S::DS_BAD_SIZE;
+    }
+    bool fileOk(int i) const { return i >= 0 && i < (int)dfiles.size() && dfiles[i].result == DF_OK; }
+    void refreshDesignFiles() {
+        dfiles = e->designsDir.empty() ? std::vector<DesignFile>() : loadDesignFiles(e->designsDir);
+        int& f = focus[P_DESIGNS];
+        f = std::max(0, std::min(f, (int)dfiles.size()));
+        if (placing >= (int)dfiles.size()) placing = -1;
+        dirty = true;
+    }
+    // A design drawn at r (any size): the 32x32 picture over a checkerboard for transparency.
+    void designThumb(const uint8_t* d, SDL_Rect r) {
+        if (!d || designBlank(d)) { fill(r, C::lineSoft); return; }
+        const int k = std::max(2, r.w / 8);
+        for (int y = 0; y < r.h; y += k) for (int x = 0; x < r.w; x += k)
+            fill({ r.x + x, r.y + y, std::min(k, r.w - x), std::min(k, r.h - y) }, ((x + y) / k) % 2 ? C::sunken : C::panel);
+        uint8_t px[DESIGN_W * DESIGN_H * 4];
+        designRgba(d, px);
+        SDL_Texture* t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, DESIGN_W, DESIGN_H);
+        if (!t) return;
+        SDL_UpdateTexture(t, nullptr, px, DESIGN_W * 4);
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+        owned.push_back(t);
+        ops.push_back({ Op::TEX, r, C::panel, t, { 0, 0, 0, 0 }, false, false });
+    }
+    // Zone 1: My Designs as a 10x10 grid, the island flag on its right.
+    SDL_Rect targetRect(int t) const {
+        if (t == DESIGN_FLAG) return { 1032, 232, 64, 64 };
+        return { 656 + (t % 10) * 36, 204 + (t / 10) * 36, 32, 32 };
+    }
+    const uint8_t* focusedFile() const {
+        const int i = placing >= 0 ? placing : focus[P_DESIGNS] - 1;
+        return fileOk(i) ? dfiles[i].data.data() : nullptr;
+    }
+    void drawDesigns() {
+        if (placing >= 0 && fileOk(placing))
+            contextBanner(fmt(S::DS_PLACING_FMT, fit(fSmall, designLabel(dfiles[placing].data.data()), 400).c_str()), "", true);
+        else if (!degradedBanner()) contextBanner(S::DS_BANNER);
+        // Zone 0: the designs on the SD card (row 0: Receive).
+        const int f = focus[P_DESIGNS], n = 1 + (int)dfiles.size(), VIS = 6;
+        const int top = std::max(0, std::min(f - VIS + 1, n - VIS));
+        for (int i = top; i < std::min(n, top + VIS); i++) {
+            const bool foc = dzone == 0 && i == f && placing < 0;
+            SDL_Rect r = doubleRow(i - top, LIST_Y, 560, foc, false);
+            if (placing >= 0 && i - 1 == placing) frameRect(r, 3, C::modified);
+            const SDL_Color ink = foc ? C::selectInk : C::textPrimary, ink2 = foc ? C::selectInk : C::textSecond;
+            if (i == 0) {
+                text(fBody, S::DS_RX_ENTRY, ink, r.x + 24, r.y + 6);
+                text(fSmall, fit(fSmall, S::DS_RX_NOTE, r.w - 48), ink2, r.x + 24, r.y + 36);
+                continue;
+            }
+            const DesignFile& df = dfiles[i - 1];
+            if (df.result == DF_OK) {
+                const uint8_t* d = df.data.data();
+                designThumb(d, { r.x + 16, r.y + 8, 48, 48 });
+                text(fBody, fit(fBody, designLabel(d), r.w - 104), ink, r.x + 80, r.y + 6);
+                const std::string who = designAuthor(d).empty() ? std::string(S::DS_NO_AUTHOR) : designAuthor(d);
+                text(fSmall, fit(fSmall, fmt(S::DS_BY_FMT, who.c_str(), df.file.c_str()), r.w - 104), ink2, r.x + 80, r.y + 36);
+            } else {
+                fill({ r.x + 16, r.y + 8, 48, 48 }, C::lineSoft);
+                text(fBody, fit(fBody, df.file, r.w - 104), foc ? C::selectInk : C::disabledInk, r.x + 80, r.y + 6);
+                text(fSmall, fit(fSmall, fileReason(df), r.w - 104), foc ? C::selectInk : C::warnInk, r.x + 80, r.y + 36);
+            }
+        }
+        if (dfiles.empty()) text(fSmall, S::DS_NONE, C::disabledInk, LIST_X + 24, LIST_Y + DROW_PITCH + 22);
+        if (n > VIS) textR(fSmall, fmt("%d-%d of %d", top + 1, std::min(n, top + VIS), n), C::textSecond, 616, 556);
+        // Zone 1: the island.
+        SDL_Rect pv = { 640, LIST_Y, 584, 392 };
+        fillRound(pv, 8, C::sunken);
+        if (!designsOn()) { text(fSmall, fit(fSmall, S::DS_RO, pv.w - 40), C::disabledInk, pv.x + 20, pv.y + 16); return; }
+        for (int t = 0; t < DESIGN_TARGETS; t++) {
+            const SDL_Rect r = targetRect(t);
+            const bool foc = dzone == 1 && t == dtarget;
+            if (foc) fill({ r.x - 4, r.y - 4, r.w + 8, r.h + 8 }, C::selectBg);
+            designThumb(e->designs.block(t), r);
+            if (designModified(dbase, e->designs, t)) fill({ r.x + r.w - 8, r.y, 8, 8 }, C::modified);
+        }
+        text(fSmall, S::DS_FLAG, C::textPrimary, 1032, 204);
+        // The focused target, large; when placing, what goes there.
+        const int t = dtarget;
+        const uint8_t* cur = e->designs.block(t);
+        text(fSmall, fit(fSmall, targetName(t), 180), C::textSecond, 1032, 304);
+        designThumb(cur, { 1032, 334, 96, 96 });
+        text(fSmall, fit(fSmall, designLabel(cur), 180), C::textPrimary, 1032, 434);
+        if (dzone == 1 && placing >= 0 && fileOk(placing)) {
+            text(fSmall, "\xC2\xBB", C::modifiedInk, 1032, 484);
+            designThumb(dfiles[placing].data.data(), { 1056, 468, 64, 64 });
+            text(fSmall, fit(fSmall, designLabel(dfiles[placing].data.data()), 180), C::modifiedInk, 1032, 536);
+        } else if (designModified(dbase, e->designs, t)) {
+            text(fSmall, fit(fSmall, fmt(S::DS_WAS_FMT, designLabel(baseDesign(dbase, t)).c_str()), 180), C::modifiedInk, 1032, 466);
+        }
+    }
+    std::string designsDetail() const {
+        if (dzone == 0) {
+            const int i = focus[P_DESIGNS] - 1;
+            if (i < 0) return S::DS_RX_NOTE;
+            if (i >= (int)dfiles.size()) return std::string();
+            const DesignFile& f = dfiles[i];
+            if (f.result != DF_OK) return f.file + S::DOT + fileReason(f);
+            const uint8_t* d = f.data.data();
+            std::string s = designLabel(d) + S::DOT + f.file;
+            if (!designAuthor(d).empty()) s += S::DOT + designAuthor(d);
+            if (!designIsland(d).empty()) s += S::DOT + designIsland(d);
+            return s;
+        }
+        if (!designsOn()) return std::string();
+        const uint8_t* d = e->designs.block(dtarget);
+        std::string s = targetName(dtarget) + S::DOT + designLabel(d);
+        if (d && !designBlank(d) && !designAuthor(d).empty()) s += S::DOT + designAuthor(d);
+        if (designModified(dbase, e->designs, dtarget)) s += S::DOT + fmt(S::DS_WAS_FMT, designLabel(baseDesign(dbase, dtarget)).c_str());
+        return s;
+    }
+    bool canEditDesigns() {
+        if (!canEdit()) return false;
+        if (!designsOn()) { showError(S::DS_RO); return false; }
+        return true;
+    }
+    // Puts file i at target t (RAM only). The design there now is asked about first.
+    void placeFile(int i, int t, bool asked = false) {
+        if (!fileOk(i) || !canEditDesigns()) return;
+        const uint8_t* cur = e->designs.block(t);
+        const uint8_t* want = dfiles[i].data.data();
+        if (!asked && t != DESIGN_FLAG && cur && !designBlank(cur) && !designModified(dbase, e->designs, t)) {
+            Modal d; d.kind = Modal::DIALOG; d.title = fmt(S::D_DS_REPLACE_FMT, designLabel(cur).c_str(), targetName(t).c_str());
+            d.body.push_back(S::D_DS_REPLACE_B1); d.body.push_back(S::D_DS_REPLACE_B2);
+            DialogButton no; no.label = S::B_CANCEL;
+            DialogButton save; save.label = S::B_DS_SAVE_FIRST;
+            save.run = [this, i, t]() { if (saveTarget(t)) placeFile(i, t, true); };
+            DialogButton yes; yes.label = S::B_REPLACE; yes.run = [this, i, t]() { placeFile(i, t, true); };
+            d.buttons = { no, save, yes };
+            d.safe = 0; d.focus = 2;
+            push(d);
+            return;
+        }
+        if (!placeDesign(e->designs, t, want, e->owner)) { setToast(T_ERR, S::T_DS_BAD); return; }
+        const std::string nm = designLabel(e->designs.block(t));
+        placing = -1; dzone = 1; dtarget = t;
+        setToast(T_INFO, t == DESIGN_FLAG ? fmt(S::T_DS_FLAG_FMT, nm.c_str()) : fmt(S::T_DS_SLOT_FMT, nm.c_str(), targetName(t).c_str()));
+    }
+    // Saves what is at target t now (applied or not) as a file on the SD card.
+    bool saveTarget(int t) {
+        const uint8_t* d = designsOn() ? e->designs.block(t) : nullptr;
+        if (!d || designBlank(d)) return false;
+        const std::string file = storeDesignFile(e->designsDir, d);
+        if (file.empty()) { setToast(T_ERR, S::T_DS_SAVE_ERR); return false; }
+        refreshDesignFiles();
+        setToast(T_OK, fmt(S::T_DS_SAVED_FMT, file.c_str()));
+        return true;
+    }
+    void startPlacing(int i) {
+        if (!fileOk(i) || !canEditDesigns()) return;
+        placing = i; dzone = 1;
+        if (dtarget == DESIGN_FLAG) {                        // start on the first empty slot
+            dtarget = 0;
+            for (int t = 0; t < DESIGN_SLOTS; t++) if (designBlank(e->designs.block(t))) { dtarget = t; break; }
+        }
+        dirty = true;
+    }
+    void fileMenu(int i) {
+        const DesignFile& df = dfiles[i];
+        Modal m; m.kind = Modal::MENU; m.title = df.result == DF_OK ? designLabel(df.data.data()) : df.file;
+        const bool ok = df.result == DF_OK;
+        MenuEntry fl; fl.label = S::M_DS_FLAG; fl.isDefault = true; fl.enabled = ok; fl.reason = fileReason(df);
+        fl.run = [this, i]() { placeFile(i, DESIGN_FLAG); };
+        MenuEntry sl; sl.label = S::M_DS_SLOT; sl.enabled = ok; sl.reason = fileReason(df);
+        sl.run = [this, i]() { startPlacing(i); };
+        MenuEntry dl; dl.label = S::M_DS_DELETE; dl.destructive = true;
+        dl.run = [this, i]() {
+            const std::string file = dfiles[i].file;
+            Modal d; d.kind = Modal::DIALOG;
+            d.title = fmt(S::D_DS_DEL_FMT, dfiles[i].result == DF_OK ? designLabel(dfiles[i].data.data()).c_str() : file.c_str());
+            d.body.push_back(S::D_DS_DEL_BODY);
+            DialogButton no; no.label = S::B_NO;
+            DialogButton yes; yes.label = S::B_DELETE; yes.destructive = true;
+            yes.run = [this, file]() { ::remove((e->designsDir + "/" + file).c_str()); refreshDesignFiles(); setToast(T_INFO, S::T_DS_DELETED); };
+            d.buttons = { no, yes };
+            push(d);
+        };
+        m.entries = { fl, sl, dl };
+        const int top = std::max(0, std::min(focus[P_DESIGNS] - 5, (int)dfiles.size() + 1 - 6));
+        m.anchor = { 56, LIST_Y + (focus[P_DESIGNS] - top) * DROW_PITCH, 560, DROW_H };
+        push(m);
+    }
+    void targetMenu(int t) {
+        Modal m; m.kind = Modal::MENU; m.title = targetName(t);
+        const uint8_t* d = e->designs.block(t);
+        const bool mod = designModified(dbase, e->designs, t);
+        MenuEntry rv; rv.label = S::M_DS_REVERT; rv.enabled = mod; rv.reason = S::M_DS_NOCHANGE; rv.isDefault = mod;
+        rv.run = [this, t]() { revertDesign(dbase, e->designs, t); setToast(T_INFO, S::T_DS_REVERTED); };
+        MenuEntry sv; sv.label = S::M_DS_SAVE; sv.enabled = d && !designBlank(d); sv.reason = S::M_DS_EMPTY_R; sv.isDefault = !mod;
+        sv.run = [this, t]() { saveTarget(t); };
+        m.entries = { rv, sv };
+        const SDL_Rect r = targetRect(t);
+        m.anchor = { std::min(r.x, 760), r.y, 420, r.h };
+        push(m);
+    }
+    void designsInput(uint64_t down, uint64_t nav) {
+        int& f = focus[P_DESIGNS];
+        if (dzone == 0) {
+            const int n = 1 + (int)dfiles.size();
+            if (nav & HidNpadButton_AnyUp) { f = (f + n - 1) % n; dirty = true; }
+            if (nav & HidNpadButton_AnyDown) { f = (f + 1) % n; dirty = true; }
+            if ((nav & HidNpadButton_AnyRight) && designsOn()) { dzone = 1; dirty = true; return; }
+            if (down & HidNpadButton_Y) {
+                if (fileOk(f - 1)) placeFile(f - 1, DESIGN_FLAG);
+                else if (f > 0) setToast(T_WARN, fileReason(dfiles[f - 1]));
+                return;
+            }
+            if (!(down & HidNpadButton_A)) return;
+            if (f == 0) openReceive(RK_DESIGN); else fileMenu(f - 1);
+            return;
+        }
+        // Zone 1: the 10x10 grid, the flag on its right.
+        int& t = dtarget;
+        if (t == DESIGN_FLAG) {
+            if (nav & HidNpadButton_AnyLeft) { t = 9; dirty = true; }
+        } else {
+            const int col = t % 10, row = t / 10;
+            if (nav & HidNpadButton_AnyUp) { t = ((row + 9) % 10) * 10 + col; dirty = true; }
+            if (nav & HidNpadButton_AnyDown) { t = ((row + 1) % 10) * 10 + col; dirty = true; }
+            if (nav & HidNpadButton_AnyRight) { t = col == 9 ? DESIGN_FLAG : t + 1; dirty = true; }
+            if (nav & HidNpadButton_AnyLeft) {
+                if (col > 0) t--;
+                else if (placing < 0) dzone = 0;
+                dirty = true;
+            }
+        }
+        if (placing >= 0) {
+            if (down & HidNpadButton_B) { dzone = 0; f = placing + 1; placing = -1; dirty = true; return; }
+            if (down & (HidNpadButton_A | HidNpadButton_Y)) placeFile(placing, t);
+            return;
+        }
+        if (down & HidNpadButton_B) { dzone = 0; dirty = true; return; }
+        if (down & HidNpadButton_A) targetMenu(t);
     }
 
     // ----------------------------- Bells & Miles ---------------------------
@@ -1951,7 +2234,7 @@ struct Ui::Impl {
     void restoreNow() {
         EngineResult r = e->restore();
         infoValid = false;
-        if (r == ER_OK) { snapshotBase(base, e->pockets, e->vals); setToast(T_OK, S::T_RESTORED); }
+        if (r == ER_OK) { snapshotAll(); setToast(T_OK, S::T_RESTORED); }
         else if (r == ER_RESTORE_MISSING) showError(S::BK_MISSING);
         else if (r == ER_RESTORE_SIZE) showError(S::BK_SIZE);
         else if (r == ER_RESTORE_READ) showError(S::BK_READ);
@@ -1982,7 +2265,7 @@ struct Ui::Impl {
                     EngineResult r = e->doctor();
                     infoValid = false;
                     if (r == ER_OK || r == ER_OK_NO_FORENSIC) {
-                        snapshotBase(base, e->pockets, e->vals);
+                        snapshotAll();
                         showError(r == ER_OK ? S::D_REPAIRED_BODY : S::D_REPAIRED_NOFOR, S::D_REPAIRED_TITLE);
                     } else if (r == ER_HASH) {
                         showError(S::E_HASH);                        // stopped before the repair pass: nothing written
@@ -1998,7 +2281,7 @@ struct Ui::Impl {
     // ---------------------------- Review / Apply ---------------------------
     void buildReviewRows(Modal& m) {
         m.rows.clear();
-        int np = pendingPockets(base, e->pockets), nv = pendingVals(base, e->vals);
+        int np = pendingPockets(base, e->pockets), nv = pendingVals(base, e->vals), nd = pendingDesignCount();
         if (np) {
             ReviewRow h; h.kind = 0; h.target = fmt("%s \xC2\xB7 %d", S::REVIEW_GROUP_POCKETS, np); m.rows.push_back(h);
             for (int s = 1; s <= e->pockets.count; s++) if (slotModified(base, e->pockets, s)) {
@@ -2017,8 +2300,18 @@ struct Ui::Impl {
                 m.rows.push_back(r);
             }
         }
+        if (nd) {
+            ReviewRow h; h.kind = 0; h.target = fmt("%s \xC2\xB7 %d", S::REVIEW_GROUP_DESIGNS, nd); m.rows.push_back(h);
+            for (int k = 0; k < DESIGN_TARGETS; k++) {
+                const int t = k == 0 ? DESIGN_FLAG : k - 1;               // the flag first
+                if (!designModified(dbase, e->designs, t)) continue;
+                ReviewRow r; r.kind = 3; r.idx = t; r.target = targetName(t);
+                r.before = designLabel(baseDesign(dbase, t)); r.after = designLabel(e->designs.block(t));
+                m.rows.push_back(r);
+            }
+        }
         m.buttons.clear();
-        if (np + nv > 0) {
+        if (np + nv + nd > 0) {
             DialogButton a; a.label = S::B_APPLY; a.run = [this]() { startApply(false); };
             DialogButton aq; aq.label = S::B_APPLY_QUIT; aq.run = [this]() { startApply(true); };
             DialogButton d; d.label = S::B_DISCARD_ALL; d.destructive = true; d.run = [this]() { askDiscard(); };
@@ -2068,9 +2361,15 @@ struct Ui::Impl {
                 fill({ rr.x, rr.y, 8, rr.h }, C::modified);
                 SDL_Color ink = foc ? C::selectInk : C::textPrimary;
                 textMid(fBody, r.target, ink, 80, rr);
-                const int sh = r.kind == 1 ? nameShift() + (glyphsOn() ? 4 : 0) : 0;   // pocket rows: room for the picture
-                glyph(r.beforeId, 260, rr.y + 8);
-                glyph(r.afterId, 680, rr.y + 8);
+                int sh = r.kind == 1 ? nameShift() + (glyphsOn() ? 4 : 0) : 0;   // pocket rows: room for the picture
+                if (r.kind == 3) {                                   // design rows: the two pictures
+                    sh = 44;
+                    designThumb(baseDesign(dbase, r.idx), { 260, rr.y + 4, 32, 32 });
+                    designThumb(e->designs.block(r.idx), { 680, rr.y + 4, 32, 32 });
+                } else {
+                    glyph(r.beforeId, 260, rr.y + 8);
+                    glyph(r.afterId, 680, rr.y + 8);
+                }
                 textMid(fBody, fit(fBody, r.before, 360 - sh), foc ? C::selectInk : C::textSecond, 260 + sh, rr);
                 textMid(fBody, "\xC2\xBB", ink, 640, rr);
                 textMid(fBody, fit(fBody, r.after, 520 - sh), foc ? C::selectInk : C::modifiedInk, 680 + sh, rr);
@@ -2112,7 +2411,9 @@ struct Ui::Impl {
             Modal mm; mm.kind = Modal::MENU; mm.title = r.target;
             MenuEntry rv; rv.label = S::M_REVERT_CHANGE; rv.isDefault = true;
             rv.run = [this, r, at]() {
-                if (r.kind == 1) revertSlot(base, e->pockets, r.slot); else revertVal(base, e->vals, r.idx);
+                if (r.kind == 1) revertSlot(base, e->pockets, r.slot);
+                else if (r.kind == 3) revertDesign(dbase, e->designs, r.idx);
+                else revertVal(base, e->vals, r.idx);
                 if (modals.empty() || modals.back().kind != Modal::REVIEW) return;
                 // Rebuilding puts the cursor on the first button, which is Apply. Keep it in
                 // the list instead (or on the safe button): a repeated A must never write.
@@ -2124,10 +2425,11 @@ struct Ui::Impl {
                 if (i >= n) { i = std::min(at, n - 1); while (i >= 0 && rm.rows[i].kind == 0) i--; }
                 if (i >= 0 && i < n) rm.rowFocus = i; else rm.focus = rm.safe;
             };
-            MenuEntry go; go.label = S::M_GO_TO;
+            MenuEntry go; go.label = r.kind == 3 ? S::M_GO_TO_DESIGN : S::M_GO_TO;
             go.run = [this, r]() {
                 modals.clear();
                 if (r.kind == 1) { panel = P_POCKETS; focus[P_POCKETS] = r.slot - 1; }
+                else if (r.kind == 3) { panel = P_DESIGNS; dzone = 1; dtarget = r.idx; placing = -1; onPanelEnter(); }
                 else { panel = P_MONEY; focus[P_MONEY] = r.idx; }
                 dirty = true;
             };
@@ -2154,7 +2456,7 @@ struct Ui::Impl {
         infoValid = false;
         switch (r) {
             case ER_OK:
-                snapshotBase(base, e->pockets, e->vals);              // I4: only after success
+                snapshotAll();              // I4: only after success
                 backupTrusted = true;
                 modals.clear();
                 setToast(T_OK, S::T_APPLIED);
@@ -2176,6 +2478,7 @@ struct Ui::Impl {
         DialogButton yes; yes.label = S::B_YES_DISCARD; yes.destructive = true;
         yes.run = [this]() {
             discardAll(base, e->pockets, e->vals);                   // RAM only, no engine call
+            if (designsOn()) discardDesigns(dbase, e->designs);
             modals.clear();
             setToast(T_INFO, S::T_DISCARDED);
         };
@@ -2370,6 +2673,7 @@ struct Ui::Impl {
                 }
                 break;
             case P_TURNIPS: d = turnipsDetail(); break;
+            case P_DESIGNS: d = designsDetail(); break;
             case P_MONEY: {
                 int i = focus[P_MONEY];
                 d = std::string(S::VAL_NAME[i]) + S::DOT + formatThousands(e->vals[i]);
@@ -2406,6 +2710,9 @@ struct Ui::Impl {
         } else if (top && top->kind == Modal::REVIEW) {
             left.push_back({ "A", true, S::H_CHOOSE, false, false });
             left.push_back({ "B", true, S::H_BACK, false, false });
+        } else if (panel == P_DESIGNS && placing >= 0) {
+            left.push_back({ "A", true, S::H_PUT_HERE, false, false });
+            left.push_back({ "B", true, S::H_CANCEL, false, false });
         } else if (panel == P_CATALOG && browsing && collectionsOn()) {
             // On one of your lists, A opens its menu and Y opens the list; elsewhere A opens.
             const std::vector<CollRef> L = collFlat();
@@ -2427,11 +2734,12 @@ struct Ui::Impl {
                 case P_MONEY: y = S::H_MODIFY; break;
                 case P_TURNIPS: y = "\xE2\x80\x94"; yOff = true; break;
                 case P_LOADOUTS: y = S::H_LOAD; yOff = !lo[focus[P_LOADOUTS]].exists; break;
+                case P_DESIGNS: y = S::H_PUT_FLAG; yOff = dzone != 0 || !fileOk(focus[P_DESIGNS] - 1) || !designsOn(); break;
                 default: y = "\xE2\x80\x94"; yOff = true; break;
             }
             left.push_back({ "A", true, S::H_ACTIONS, panel == P_TURNIPS, false });
             left.push_back({ "Y", true, y, yOff, false });
-            left.push_back({ "B", true, S::H_BACK, true, false });
+            left.push_back({ "B", true, S::H_BACK, !(panel == P_DESIGNS && dzone == 1), false });
             if (panel == P_POCKETS && e->residents.size() > 1) {
                 left.push_back({ "ZL", false, "", false, false });
                 left.push_back({ "ZR", false, S::H_RESIDENT, false, false });
@@ -2584,6 +2892,7 @@ struct Ui::Impl {
             case P_POCKETS: pocketsInput(down, nav); break;
             case P_FAVS: favsInput(down, nav); break;
             case P_CATALOG: catalogInput(down, nav); break;
+            case P_DESIGNS: designsInput(down, nav); break;
             case P_MONEY: moneyInput(down, nav); break;
             case P_TURNIPS: break;                              // read-only panel: nothing to do
             case P_LOADOUTS: loadoutsInput(down, nav); break;
@@ -2593,6 +2902,8 @@ struct Ui::Impl {
     void onPanelEnter() {
         if (panel == P_LOADOUTS) refreshLoadouts();
         if (panel == P_SYSTEM) refreshInfo();
+        if (panel == P_DESIGNS) refreshDesignFiles();
+        if (panel != P_DESIGNS) placing = -1;
         if (panel == P_TURNIPS) refreshTurnips();
         dirty = true;
     }
@@ -2684,7 +2995,8 @@ void Ui::start(EngineHooks& e) {
     if (d_->focus[P_POCKETS] >= e.pockets.count) d_->focus[P_POCKETS] = 0;
     d_->e = &e;
     d_->sessionWritten = e.sessionBackupKept;
-    if (d_->ready()) snapshotBase(d_->base, e.pockets, e.vals);
+    d_->placing = -1;
+    if (d_->ready()) d_->snapshotAll();
     if (e.favorites && e.favorites->ignoredLines())
         d_->setToast(T_WARN, fmt(S::T_FAV_IGNORED_FMT, e.favorites->ignoredLines(), plural(e.favorites->ignoredLines())));
     d_->rebuildGroups();

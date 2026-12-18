@@ -3,6 +3,10 @@
 #include "../../source/pp_designs.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <cstring>
 #include <vector>
 
@@ -152,8 +156,35 @@ static void testPending() {
     CHECK(!none.valid && pendingDesigns(none, ds) == 0 && !baseDesign(none, 0));
 }
 
+static void testFolder() {
+    char tmpl[] = "/tmp/pp_designs_XXXXXX";
+    const char* root = mkdtemp(tmpl);
+    CHECK(root != nullptr);
+    if (!root) return;
+    const std::string dir = std::string(root) + "/designs";
+    CHECK(loadDesignFiles(dir).empty());                              // no folder yet
+    std::vector<uint8_t> a = sample();
+    CHECK(storeDesignFile(dir, a.data()) == "Star.acnh");             // makes the folder
+    CHECK(storeDesignFile(dir, a.data()) == "Star.acnh");             // same bytes: same file
+    std::vector<uint8_t> b = sample(); designSetPixel(b.data(), 0, 0, 1);
+    CHECK(storeDesignFile(dir, b.data()) == "Star (2).acnh");         // same name, other design
+    std::vector<uint8_t> bad(DESIGN_SIZE, 0);
+    CHECK(storeDesignFile(dir, bad.data()).empty());                  // blank: not written
+    FILE* f = fopen((dir + "/pro.nhpd").c_str(), "wb"); if (f) { fputs("x", f); fclose(f); }      // not listed
+    f = fopen((dir + "/Short.NHD").c_str(), "wb"); if (f) { fputs("x", f); fclose(f); }           // listed, refused
+    const std::vector<DesignFile> L = loadDesignFiles(dir);
+    CHECK(L.size() == 3);
+    if (L.size() == 3) {
+        CHECK(L[0].file == "Short.NHD" && L[0].result == DF_SIZE);
+        CHECK(L[1].file == "Star (2).acnh" && L[1].result == DF_OK && L[1].data == b);
+        CHECK(L[2].file == "Star.acnh" && L[2].result == DF_OK && L[2].data == a);
+    }
+    std::string cmd = std::string("rm -rf '") + root + "'";
+    CHECK(system(cmd.c_str()) == 0);
+}
+
 int main() {
-    testRead(); testFiles(); testOwner(); testPending();
+    testRead(); testFiles(); testOwner(); testPending(); testFolder();
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
