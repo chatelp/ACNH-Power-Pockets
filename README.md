@@ -14,7 +14,7 @@
 
 **Fill your pockets fast, and see every change before a single byte is written.**
 
-ACNH Power Pockets is a homebrew app for the Nintendo Switch (Atmosphère). It edits the pocket slots (20, 30 or 40, as many as you have unlocked), Bells, Nook Miles and the house loan of the primary resident, directly on the console. It also shows this week's turnip prices, read from the save without changing it.
+ACNH Power Pockets is a homebrew app for the Nintendo Switch (Atmosphère). It edits the pocket slots (20, 30 or 40, as many as you have unlocked), Bells, Nook Miles and the house loan of the primary resident, directly on the console. It also puts your own custom designs on the island flag or in My Designs, and shows this week's turnip prices, read from the save without changing it.
 
 It is a fork of [ACNH-Save-Editor](https://github.com/cbreezy210/ACNH-Save-Editor) by cbreezy210. The save engine is the upstream one: the only thing changed in it is the name of the SD folder where it keeps its backups. The interface is new, built around inventory work. See [Where it comes from](#where-it-comes-from).
 
@@ -37,7 +37,7 @@ It is a fork of [ACNH-Save-Editor](https://github.com/cbreezy210/ACNH-Save-Edito
 
 ## A quick tour
 
-Seven panels, switched with **L** and **R**. **A** opens a menu of actions for whatever is selected. **Y** does the most common one directly.
+Eight panels, switched with **L** and **R**. **A** opens a menu of actions for whatever is selected. **Y** does the most common one directly.
 
 ### Ten slots in ten presses
 
@@ -73,6 +73,14 @@ Plan a room on [The ULTIMATE Catalogue](https://catalogue.ac), then send your li
 ![Loadouts panel with a preview of the saved pockets](docs/screenshots/loadouts.png)
 
 **Loadouts.** Five pocket setups saved on the SD card, with a preview.
+
+### Your own designs on the island flag
+
+Draw a 32×32 design on your phone, open an `.acnh` / `.nhd` file, or scan the QR code of a New Leaf design (the ones NookLink reads), then send it to the console over your own Wi-Fi. In the **Designs** panel, **Y** puts it on the island flag and **A › Put in My Designs…** in one of your 100 slots. Like everything else, it is a pending change until you apply. See [Custom designs](#custom-designs).
+
+| | |
+|---|---|
+| ![The Designs panel: designs received on the SD card, the island flag and My Designs](docs/screenshots/designs.png) | <img src="docs/screenshots/design-page.png" width="240" alt="The page served by the console, on a phone: a 32 by 32 editor, the game's colour sliders, Scan a QR code"> |
 
 ### Nothing is written until you apply
 
@@ -166,6 +174,21 @@ The page is served by the console itself, on your own network, and only while th
 
 What comes across: furniture, items and clothing in the right color. Furniture comes in its base color or pattern. Recipes and villagers are skipped, and the app says how many.
 
+### Custom designs
+
+The **Designs** panel lists the designs on the SD card (`switch/acnh_power_pockets/designs/`, `.acnh` or `.nhd` files of 680 bytes, the game's own layout) next to your island: the flag and the 100 slots of My Designs.
+
+To get a design onto the console: *Designs › Receive a design…*, then open the address on your phone or computer, on the same Wi-Fi, and type the 4-digit code. The page can:
+
+- **draw** one: 32×32, 15 colours plus transparent, picked with the game's own sliders (30 hues, 15 vividness, 15 brightness) or typed as a hex colour; pen, fill, picker, mirror, undo;
+- **open a file**: `.acnh` (ACPatterns), `.nhd` (NHSE) or `.acnl` (New Leaf);
+- **scan a QR code** from a photo: the QR codes of New Leaf designs, as NookLink reads them (one QR code; PRO designs, made of four, aren't supported). The phone's camera takes the picture; the page reads it with [jsQR](https://github.com/cozmo/jsQR), served by the console (`jsQR.js`);
+- **turn a picture** into a design (cropped square, 15 colours).
+
+A received design is only kept on the SD card. In *Designs*, **Y** puts it on the island flag; **A › Put in My Designs…** asks for a slot, and asks again before replacing a design you have (save that one to the SD card first if you want to keep it). On the island side, **A** › *Save to the SD card* copies any design you have to a file.
+
+A design put on the island becomes yours: the island and player of the loaded resident replace the author, as NHSE does. The flag shows it only if your island flag already uses a custom design (set once in the game, at Resident Services).
+
 ### Already using ACNH-Save-Editor?
 
 Power Pockets has its own file name and its own folder (`switch/acnh_power_pockets/acnh_power_pockets.nro`). Nothing is replaced and nothing is shared: its backups, loadouts and settings are separate from those of upstream, which stays in `switch/acnh_editor/`. A `.nro` has no application ID, so the two can't clash on the console.
@@ -198,6 +221,7 @@ Power Pockets has its own file name and its own folder (`switch/acnh_power_pocke
 | **Favorites** | Two groups, each A to Z: **YOURS**, then **BUILT-IN**. **Y** takes one and jumps back to Pockets. A built-in favorite can be hidden, and comes back with *Restore default favorites*. |
 | **Catalog** | Search by name or 4-digit hex ID: **X** opens the keyboard from anywhere in the results. Or, on the top row, **▶** › *Browse collections*: 113 themed lists (a Japanese traditional style, 49 furniture series, 46 HHA themes, clothing styles and themes), each A to Z, and your lists from catalogue.ac. **ZL / ZR** keep only one type of item. ★ marks your favorites. |
 | **Bells & Miles** | Wallet, Bank, Nook Miles, House loan. Step with the D-pad (±1,000 / ±100,000, ×10 after holding 2 s) or type a value. A warning shows above the game's wallet limit (99,999). |
+| **Designs** | Designs on the SD card, the island flag and My Designs. **Y** puts the selected design on the flag; menu: *Put on the island flag*, *Put in My Designs…*, *Delete from the SD card*; on the island side: *Revert this change*, *Save to the SD card*. Row 0 receives a design from your phone. |
 | **Turnips** | Read-only: Daisy Mae's price, the week's prices and pattern, a graph, and the value of the turnips you carry. A banner warns when the prices are from a past week. |
 | **Loadouts** | Five saved pocket setups. Loading one is a pending change like any other. |
 | **System** | Restore backups, Save Doctor, reload your lists, diagnostics, *About and updates*, quit. |
@@ -219,7 +243,7 @@ Power Pockets has its own file name and its own folder (`switch/acnh_power_pocke
 3. Hands your changes to the upstream engine. The engine first writes `backup_*.dat` (the state before this Apply), then writes and commits the save.
 4. Reloads the "original" state only if every step succeeded. If anything fails, your changes stay pending and the app says what happened.
 
-**Before any restore**, the backup is checked on a decrypted copy: sizes and value checksums must match, and it may only differ from the current save where this app writes (pockets and pocket upgrade slots, the four values, eight repair fields). Otherwise the restore is refused. A backup that is incomplete, damaged, or older than the game's last save is never offered.
+**Before any restore**, the backup is checked on a decrypted copy: sizes and value checksums must match, and it may only differ from the current save where this app writes (pockets and pocket upgrade slots, the four values, eight repair fields, the island flag and My Designs). Otherwise the restore is refused. A backup that is incomplete, damaged, or older than the game's last save is never offered.
 
 **The app's backups are not full backups.** They hold `personal.dat` and `main.dat` only, without the key files. They can't be restored with another tool, and they stop being usable as soon as the game saves again.
 
@@ -232,6 +256,7 @@ Power Pockets has its own file name and its own folder (`switch/acnh_power_pocke
 - **Only the primary resident** (`Villager0`).
 - **Save versions 3.0.x only**; anything else is read-only.
 - **Turnips panel: not yet checked against the game.** The prices and the pattern are read where NHSE documents them for 3.0.x. The date of the last save, used to tell this week from a past one, is read where the Turnips homebrew reads it. Compare with Daisy Mae and Nook's Cranny the first time.
+- **Custom designs: not yet checked in the game.** The island flag and My Designs are written where NHSE documents them for 3.0.x, the way NHSE does it. Normal designs only (no PRO designs, no Able Sisters).
 - Item names are English, from `items.txt`. About 6 % of the named items have no picture rule yet and show a "?".
 
 ## Files on the SD card
@@ -252,6 +277,8 @@ All in `sdmc:/switch/acnh_power_pockets/`.
 | `l_0.dat` … `l_4.dat` | the app | Loadouts: 160 bytes for 20 slots (the upstream format), 320 bytes for 30 or 40 slots |
 | `layout_*.dat` | the app | Cache of the save's region layout |
 | `lists/` | the app, or you | Lists from catalogue.ac: one `.json` file per list received (sending a list again replaces it), and the exports (`.json`) or share links (`.txt`) you copy there yourself. Delete them from *Your lists* or by hand |
+| `designs/` | the app, or you | Custom designs: one `.acnh` file per design received or saved from the island, and the `.acnh` / `.nhd` files you copy there yourself |
+| `jsQR.js` | you (install) | The QR code reader of the *Send a design* page (optional) |
 | `update/` | the app | A downloaded update, and the previous version after an update (`previous.nro`) |
 
 `user_favorites.txt` format:
