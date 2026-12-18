@@ -62,7 +62,8 @@ static const char* LOADOUT_NAMES[] = { "Mining", "Fishing", "Terraforming", "Cus
 struct FakeReceiver : Receiver {
     bool on = true, isOpen = false, locked = false; int opens = 0, closes = 0;
     std::deque<std::string> inbox; std::vector<ReceiveReply> replies;
-    bool open(std::string& address, int& code, bool& offline) override { offline = !on; if (!on) return false; opens++; isOpen = true; address = "http://192.168.1.23:8080"; code = 4821; return true; }
+    ReceiveKind kind = RK_LIST;
+    bool open(std::string& address, int& code, bool& offline, ReceiveKind k) override { kind = k; offline = !on; if (!on) return false; opens++; isOpen = true; address = "http://192.168.1.23:8080"; code = 4821; return true; }
     void close() override { closes++; isOpen = false; }
     void poll(const std::function<ReceiveReply(const std::string&)>& onText) override { while (!inbox.empty()) { replies.push_back(onText(inbox.front())); inbox.pop_front(); } }
     bool lockedOut() override { return locked; }

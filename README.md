@@ -131,6 +131,7 @@ The folder should contain:
 | `item_stacks.txt` | Strongly recommended: the largest stack the game allows for each item (without it, quantities are only kept within 1–99, and the game cuts a stack that is too large in its own way) |
 | `item_collections.txt` | Recommended: the collections of *Catalog* and its type filter (without it, *Catalog* only searches) |
 | `catalogue_ac.txt` | Recommended: the colors of clothing in lists from catalogue.ac (without it, clothing in those lists is skipped) |
+| `jsQR.js` | Recommended: reading NookLink QR codes on the *Send a design* page (without it, the page can still draw and open design files) |
 | `icon.png`, `ui_icons.png`, `author.png`, `nonstackable.txt` | Optional: icons, the picture in *About*, extra `1/slot` rules |
 
 ### Updating from the app

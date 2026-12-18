@@ -2,8 +2,10 @@
 // ACNH Power Pockets - "Receive a list": a tiny web server on the local network,
 // open only while the Receive screen is shown.
 //
-// GET  /       a page to drop a catalogue.ac export or paste a share link
-// GET  /icon.png, /author.png, /font.ttf   the app's logo, the author's picture, the font (from the SD card)
+// GET  /       a page to drop a catalogue.ac export or paste a share link (or, after
+//              setPage(), another page: the one that makes a custom design)
+// GET  /icon.png, /author.png, /font.ttf, /jsqr.js   the app's logo, the author's picture, the
+//              font and the QR code reader of the design page (from the SD card)
 // POST /send   the text itself, with the code shown on the console (X-Code header)
 //
 // One request at a time, Connection: close, bodies up to LIST_TEXT_MAX. The code
@@ -33,7 +35,9 @@ public:
     int  received() const { return received_; }
     int  lastErrno() const { return errno_; }            // why start() failed
     bool lockedOut() const { return lockedOut_; }        // too many wrong codes: stopped
-    // Where /icon.png, /author.png and /font.ttf come from (exactly these names, nothing else).
+    // The page served at / (default: the list page). Must outlive the server.
+    void setPage(const char* page) { page_ = page; }
+    // Where /icon.png, /author.png, /font.ttf and /jsqr.js come from (exactly these names, nothing else).
     void setFiles(const std::function<bool(const std::string& name, std::string& data)>& files) { files_ = files; }
     // Call once per frame. Never blocks. `nowMs` is any monotonic clock in milliseconds.
     void poll(uint32_t nowMs, const std::function<ReceiveReply(const std::string&)>& onText);
@@ -47,6 +51,7 @@ private:
     bool lockedOut_ = false;
     uint32_t clientSince_ = 0;
     std::string in_;
+    const char* page_ = nullptr;
     std::function<bool(const std::string&, std::string&)> files_;
 };
 

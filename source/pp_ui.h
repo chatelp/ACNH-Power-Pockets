@@ -58,12 +58,14 @@ public:
     virtual void setTestChannel(bool on) = 0;     // only while nothing runs
 };
 
-// "Receive a list" over the local network (main.cpp: sockets + ReceiveServer). Open only
-// while its screen is shown. It knows nothing of the save.
+// "Receive a list" or "Receive a design" over the local network (main.cpp: sockets +
+// ReceiveServer). Open only while its screen is shown. It knows nothing of the save.
+enum ReceiveKind { RK_LIST, RK_DESIGN };
 class Receiver {
 public:
     virtual ~Receiver() {}
-    virtual bool open(std::string& address, int& code, bool& offline) = 0;   // never turns Wi-Fi on
+    // The page served is the list page or the design page. Never turns Wi-Fi on.
+    virtual bool open(std::string& address, int& code, bool& offline, ReceiveKind kind) = 0;
     virtual void close() = 0;
     virtual void poll(const std::function<ReceiveReply(const std::string&)>& onText) = 0;
     virtual bool lockedOut() = 0;

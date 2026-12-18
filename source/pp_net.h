@@ -68,7 +68,7 @@ class ReceiveService : public Receiver {
 public:
     explicit ReceiveService(const std::string& sdDir) : sdDir_(sdDir) {}
     ~ReceiveService() override { close(); }
-    bool open(std::string& address, int& code, bool& offline) override;
+    bool open(std::string& address, int& code, bool& offline, ReceiveKind kind) override;
     void close() override;
     void poll(const std::function<ReceiveReply(const std::string&)>& onText) override;
     bool lockedOut() override { return server_.lockedOut(); }
