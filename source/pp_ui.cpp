@@ -1724,6 +1724,11 @@ struct Ui::Impl {
         const char* side = e->fromStore ? S::AB_STORE : (e->updater && e->updater->testChannel()) ? S::AB_TESTING : nullptr;
         if (side)                                                     // where Check for updates would be / what it checks
             text(fSmall, fit(fSmall, side, r.x + r.w - 24 - (x + 8)), C::textSecond, x + 8, r.y + r.h - 72 + (48 - fontH(fSmall)) / 2);
+        if (!aboutKeys.empty()) {                                     // temporary: what the console sends, on screen
+            std::string k = fmt("code %d/10 \xC2\xB7 keys", konami);
+            for (size_t i = aboutKeys.size() > 8 ? aboutKeys.size() - 8 : 0; i < aboutKeys.size(); i++) k += fmt(" %llx", (unsigned long long)aboutKeys[i]);
+            text(fSmall, fit(fSmall, k, r.w - 48), C::textSecond, r.x + 24, r.y + r.h - 22);
+        }
         if (konami >= 4)                                              // the code is on its way: one dot per key
             for (int i = 0; i < 10; i++) fillRound({ r.x + r.w - 24 - (10 - i) * 14, r.y + 20, 8, 8 }, 2, i < konami ? C::selectInk : C::woodMute);
     }
@@ -1744,7 +1749,7 @@ struct Ui::Impl {
     bool konamiKey(uint64_t down) {
         static const uint64_t SEQ[10] = { HidNpadButton_Up, HidNpadButton_Up, HidNpadButton_Down, HidNpadButton_Down, HidNpadButton_Left,
                                           HidNpadButton_Right, HidNpadButton_Left, HidNpadButton_Right, HidNpadButton_B, HidNpadButton_A };
-        if (down) { aboutKeys.push_back(down); if (aboutKeys.size() > 24) aboutKeys.erase(aboutKeys.begin()); }
+        if (down) { aboutKeys.push_back(down); if (aboutKeys.size() > 24) aboutKeys.erase(aboutKeys.begin()); dirty = true; }
         const uint64_t key = konamiKeyOf(down);
         if (!key) return false;
         const int before = konami;
