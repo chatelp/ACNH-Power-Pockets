@@ -9,6 +9,8 @@
 #include <string>
 #include <algorithm>
 #include <cctype>
+#include <mutex>
+#include <atomic>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -1071,21 +1073,58 @@ int main(int argc, char** argv) {
     // --- Power Pockets: every press, from each controller's sample history. Reading only the
     // latest state once a frame (padGetButtonsDown) misses a release and press that both fall
     // between two frames: two quick presses of Y counted as one.
-    pp::PadHistory padNo1, padHandheld;
-    auto readPad = [](HidNpadIdType id, pp::PadHistory& h, std::vector<uint64_t>& presses) {
-        HidNpadCommonState st[17];
-        size_t n = 0;
-        const u32 style = hidGetNpadStyleSet(id);
-        if (style & HidNpadStyleTag_NpadFullKey) n = hidGetNpadStatesFullKey(id, st, 17);
-        else if (style & HidNpadStyleTag_NpadHandheld) n = hidGetNpadStatesHandheld(id, st, 17);
-        else if (style & HidNpadStyleTag_NpadJoyDual) n = hidGetNpadStatesJoyDual(id, st, 17);
-        else if (style & HidNpadStyleTag_NpadJoyLeft) n = hidGetNpadStatesJoyLeft(id, st, 17);
-        else if (style & HidNpadStyleTag_NpadJoyRight) n = hidGetNpadStatesJoyRight(id, st, 17);
-        std::vector<pp::PadSample> samples;
-        for (size_t i = 0; i < n && i < 17; i++)
-            if (st[i].attributes & HidNpadAttribute_IsConnected) samples.push_back({ st[i].sampling_number, st[i].buttons });
-        h.feed(samples, presses);
-    };
+    // Read on a thread of its own every 4 ms as well as once a frame: the system keeps only the
+    // last 17 samples of a controller (well under a second), so a slow frame alone could lose
+    // a press. Everything is under one lock; the UI takes the presses once a frame.
+    struct PadPoller {
+        std::mutex m;
+        pp::PadHistory no1, handheld;
+        std::vector<uint64_t> queue;
+        std::string seen[2];                                       // temporary diagnostic, per controller id
+        std::atomic<bool> stop { false };
+        Thread thread;
+        bool threaded = false;
+        void read(HidNpadIdType id, pp::PadHistory& h) {
+            HidNpadCommonState st[17];
+            size_t n = 0;
+            const u32 style = hidGetNpadStyleSet(id);
+            if (style & HidNpadStyleTag_NpadFullKey) n = hidGetNpadStatesFullKey(id, st, 17);
+            else if (style & HidNpadStyleTag_NpadHandheld) n = hidGetNpadStatesHandheld(id, st, 17);
+            else if (style & HidNpadStyleTag_NpadJoyDual) n = hidGetNpadStatesJoyDual(id, st, 17);
+            else if (style & HidNpadStyleTag_NpadJoyLeft) n = hidGetNpadStatesJoyLeft(id, st, 17);
+            else if (style & HidNpadStyleTag_NpadJoyRight) n = hidGetNpadStatesJoyRight(id, st, 17);
+            std::vector<pp::PadSample> samples;
+            for (size_t i = 0; i < n && i < 17; i++)
+                if (st[i].attributes & HidNpadAttribute_IsConnected) samples.push_back({ st[i].sampling_number, st[i].buttons });
+            const size_t before = queue.size();
+            h.feed(samples, queue);
+            if (n || style) {
+                char b[96];
+                snprintf(b, sizeof b, "%s s%x n%zu c%zu p%zu", id == HidNpadIdType_Handheld ? "hh" : "p1", (unsigned)style, n, samples.size(), queue.size() - before);
+                if (queue.size() > before || seen[id == HidNpadIdType_Handheld].empty()) seen[id == HidNpadIdType_Handheld] = b;
+            }
+        }
+        void pollOnce() { std::lock_guard<std::mutex> l(m); read(HidNpadIdType_No1, no1); read(HidNpadIdType_Handheld, handheld); }
+        // The presses since the last call, the buttons held now, and whether any history was read.
+        bool take(std::vector<uint64_t>& presses, uint64_t& held) {
+            std::lock_guard<std::mutex> l(m);
+            presses.swap(queue); queue.clear();
+            held = no1.held() | handheld.held();
+            return no1.started() || handheld.started();
+        }
+        static void entry(void* self) {
+            PadPoller* p = (PadPoller*)self;
+            while (!p->stop.load()) { p->pollOnce(); svcSleepThread(4000000); }
+        }
+        void start() {
+#ifndef PP_NO_INPUT_THREAD
+            threaded = R_SUCCEEDED(threadCreate(&thread, entry, this, nullptr, 0x8000, 0x2B, -2));
+            if (threaded && R_FAILED(threadStart(&thread))) { threadClose(&thread); threaded = false; }
+#endif
+        }
+        void end() { if (!threaded) return; stop = true; threadWaitForExit(&thread); threadClose(&thread); threaded = false; }
+    } padPoller;
+    padPoller.start();
     uint32_t frameMsMax = 0, frameMsSum = 0, frameCount = 0;     // the Developer screen shows them
     frameMsLine = [&]() {
         char b[64];
@@ -1097,11 +1136,15 @@ int main(int argc, char** argv) {
     hooks.startupNote.clear();                                    // shown once, not again when coming back to Villager0
     while (appletMainLoop()) {
         padUpdate(&pad);
+        padPoller.pollOnce();                                     // also here: no thread, or a thread that lags
         std::vector<uint64_t> presses;
-        readPad(HidNpadIdType_No1, padNo1, presses);
-        readPad(HidNpadIdType_Handheld, padHandheld, presses);
-        u64 held = padNo1.held() | padHandheld.held();
-        if (!padNo1.started() && !padHandheld.started()) {          // no history to read: the latest state, as before
+        u64 held = 0;
+        const bool history = padPoller.take(presses, held);
+        hooks.inputInfo = [&, history]() {
+            char b[48]; snprintf(b, sizeof b, " %u/%u ms ", frameCount ? frameMsSum / frameCount : 0, frameMsMax);
+            return std::string(APP_COMMIT_STR) + (history ? " hist" : " old") + (padPoller.threaded ? "+thr" : "") + b + padPoller.seen[0] + " " + padPoller.seen[1];
+        };
+        if (!history) {                                           // no history to read: the latest state, as before
             presses.clear();
             if (const u64 k = padGetButtonsDown(&pad)) presses.push_back(k);
             held = padGetButtons(&pad);
@@ -1114,6 +1157,7 @@ int main(int argc, char** argv) {
         if (wantResident >= 0) { const int dir = wantResident; wantResident = -1; showResident(dir); }
     }
 
+    padPoller.end();
     const bool installUpdateNow = ui.installRequested() && updater.state() == pp::UPD_READY;
     updater.stop();
     receiver.close();

@@ -97,6 +97,7 @@ struct EngineHooks {
     std::function<void(std::vector<std::pair<std::string, std::string>>&)> devInfo;
     std::function<bool()> devReport;      // writes the same lines to dev_report.txt on the SD card
     std::function<void(const std::vector<uint64_t>&)> writeKeys;   // temporary: raw keys seen in About -> about_keys.txt
+    std::function<std::string()> inputInfo;   // temporary: how the controllers are read (About's diagnostic line)
     // ---- Other residents of the island: shown read-only, nothing of theirs is ever written ----
     struct Resident { int dir; std::string name; };        // dir: N of the save's VillagerN folder
     std::vector<Resident> residents;      // every resident found, Villager0 first; fewer than 2: no choice

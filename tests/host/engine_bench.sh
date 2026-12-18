@@ -17,7 +17,7 @@ FLAGS="-std=gnu++17 -fno-exceptions -fno-rtti -O2 -g"
 
 cc() {  # cc <source> <object> [extra flags]
     src="$1"; obj="$2"; shift 2
-    $CXX $FLAGS -D__SWITCH__ -DAPP_VERSION_STR='"1.4.0"' \
+    $CXX $FLAGS -D__SWITCH__ -DPP_NO_INPUT_THREAD -DAPP_VERSION_STR='"1.4.0"' \
         -I"$ROOT/tests/host/stubs" -I"$SRC" -I"$ROOT/tests/host/engine" "$@" -c "$src" -o "$obj"
 }
 

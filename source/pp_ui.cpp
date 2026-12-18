@@ -1727,7 +1727,7 @@ struct Ui::Impl {
         if (side)                                                     // where Check for updates would be / what it checks
             text(fSmall, fit(fSmall, side, r.x + r.w - 24 - (x + 8)), C::textSecond, x + 8, r.y + r.h - 72 + (48 - fontH(fSmall)) / 2);
         if (!aboutKeys.empty()) {                                     // temporary: what the console sends, on screen
-            std::string k = fmt("code %d/10 \xC2\xB7 keys", konami);
+            std::string k = fmt("%s \xC2\xB7 code %d/10 \xC2\xB7 keys", e->inputInfo ? e->inputInfo().c_str() : "", konami);
             for (size_t i = aboutKeys.size() > 8 ? aboutKeys.size() - 8 : 0; i < aboutKeys.size(); i++) k += fmt(" %llx", (unsigned long long)aboutKeys[i]);
             text(fSmall, fit(fSmall, k, r.w - 48), C::textSecond, r.x + 24, r.y + r.h - 22);
         }
