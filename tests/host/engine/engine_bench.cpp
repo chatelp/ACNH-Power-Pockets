@@ -753,6 +753,7 @@ static void scnRealSave(const Save&) {
     s.pPlain = s.pEnc; s.mPlain = s.mEnc;
     CryptACNH(s.pHdr.data(), s.pPlain.data(), s.pPlain.size()); CryptACNH(s.mHdr.data(), s.mPlain.data(), s.mPlain.size());
     memcpy(s.model.pockets, &s.pPlain[POCKETS], sizeof s.model.pockets);
+    memcpy(s.model.bag, &s.pPlain[BAG], sizeof s.model.bag);              // slots 21..40 (a 40-slot save)
     s.model.vals[0] = encDecode(&s.pPlain[WALLET]); s.model.vals[1] = encDecode(&s.pPlain[BANK]);
     s.model.vals[2] = encDecode(&s.pPlain[MILES]);  s.model.vals[3] = encDecode(&s.mPlain[LOAN]);
     CHECK(encValid(&s.pPlain[WALLET]) && encValid(&s.pPlain[BANK]) && encValid(&s.pPlain[MILES]) && encValid(&s.mPlain[LOAN]));
@@ -1194,6 +1195,88 @@ static void scnEditOtherResident(const Save& s0) {
     g_arg0 = "app";
 }
 
+// Optional: editing the SECOND resident of a real save dump (PP_REAL_SAVE as above, with
+// Villager1). The app restarts on them; an Apply must change only their pockets record and the
+// hashes, leave the first resident's file byte-identical, keep main.dat's data, and their backup
+// in Villager1/ must restore them exactly.
+static void scnRealSaveResident(const Save&) {
+    g_scn = "real_save_resident";
+    const char* dir = getenv("PP_REAL_SAVE");
+    if (!dir) { printf("    skipped (PP_REAL_SAVE not set)\n"); return; }
+    Save s; std::string d = dir; Bytes g1Hdr, g1Enc;
+    readFile(d + "/Villager0/personalHeader.dat", s.pHdr); readFile(d + "/mainHeader.dat", s.mHdr);
+    readFile(d + "/Villager0/personal.dat", s.pEnc); readFile(d + "/main.dat", s.mEnc);
+    readFile(d + "/Villager1/personalHeader.dat", g1Hdr); readFile(d + "/Villager1/personal.dat", g1Enc);
+    CHECK(s.pHdr.size() == HDR_SZ && s.mHdr.size() == HDR_SZ && s.pEnc.size() == P_SZ && s.mEnc.size() == M_SZ);
+    CHECK(g1Hdr.size() == HDR_SZ && g1Enc.size() == P_SZ);
+    if (g_fail) return;
+    s.pPlain = s.pEnc; s.mPlain = s.mEnc;
+    CryptACNH(s.pHdr.data(), s.pPlain.data(), s.pPlain.size()); CryptACNH(s.mHdr.data(), s.mPlain.data(), s.mPlain.size());
+    Bytes g1 = g1Enc; CryptACNH(g1Hdr.data(), g1.data(), g1.size());
+    const std::string n0 = pp::playerName(s.pPlain.data(), s.pPlain.size()), n1 = pp::playerName(g1.data(), g1.size());
+    printf("    residents: %s (Villager0), %s (Villager1); hashes %d/2 and %d/2, main %d/19\n", n0.c_str(), n1.c_str(),
+           validHashes(s.pPlain, P_REGS, 2), validHashes(g1, P_REGS, 2), validHashes(s.mPlain, M_REGS, 19));
+    CHECK(validHashes(g1, P_REGS, 2) == 2 && validHashes(s.mPlain, M_REGS, 19) == 19);
+    static Model mg; memset(&mg, 0, sizeof mg);
+    memcpy(mg.pockets, &g1[POCKETS], sizeof mg.pockets);
+    memcpy(mg.bag, &g1[BAG], sizeof mg.bag);
+    mg.vals[0] = encDecode(&g1[WALLET]); mg.vals[1] = encDecode(&g1[BANK]); mg.vals[2] = encDecode(&g1[MILES]);
+    mg.vals[3] = encDecode(&s.mPlain[LOAN]);                                 // written back as read (house 0)
+    const int freeSlot = pp::nextEmptySlot(mg.pockets, 1);
+    {
+        const int slots = pp::slotsFromBagCount(rd32(&g1[BAG_COUNT]));
+        pp::Pockets pk(&g1[POCKETS], &g1[BAG], slots);
+        printf("    %s: %d slots, %d used, Bells %u, bank %u, miles %u; first free slot %d\n", n1.c_str(), pk.count, pp::countItems(pk),
+               (unsigned)mg.vals[0], (unsigned)mg.vals[1], (unsigned)mg.vals[2], freeSlot);
+    }
+    if (freeSlot < 1 || pp::slotEmpty(mg.pockets, 1)) { printf("    skipped (needs slot 1 occupied and a free slot)\n"); return; }
+
+    World w = makeWorld(g_scn, s);
+    std::string cmd = "mkdir -p '" + w.root + "/nand/Villager1'";
+    CHECK(system(cmd.c_str()) == 0);
+    writeFile(w.root + "/nand/Villager1/personal.dat", g1Enc);
+    writeFile(w.root + "/nand/Villager1/personalHeader.dat", g1Hdr);
+    const char* V1 = "nand/Villager1/personal.dat";
+    auto plainV1 = [&]() { Bytes b = slurp(V1); if (!b.empty()) CryptACNH(g1Hdr.data(), b.data(), b.size()); return b; };
+    g_arg0 = NRO; g_arg1.clear();
+    launch(w, "X on the second resident restarts on them", [&]() {
+        idle(2); press(ZR); idle(2); SEE((n1 + "'s pockets: view only").c_str());
+        press(X); idle(2); SEE(("Edit " + n1 + "'s pockets?").c_str());
+        script.push_back({ A, nullptr });
+    }, [&]() { CHECK(counters.nandWrites == 0); CHECK(net.nextArgs == std::string("\"") + NRO + "\" --resident=1"); });
+    g_arg1 = "--resident=1";
+    launch(w, "Apply one ticket on the second resident", [&]() {
+        idle(2); SEE((n1 + " \xC2\xB7 ").c_str()); NOT_SEE("view only"); NOT_SEE("Stale integrity hash");
+        placeTicket(mg, freeSlot);
+        applyFromPanel(); SEE("Changes applied");
+        probe([&, mo = mg]() {
+            Bytes eP = g1, eM = s.mPlain; expectApply(eP, eM, mo);
+            Bytes p1 = plainV1(), m1 = nandPlainM(s);
+            CHECK_SAME(p1, eP); CHECK_SAME(m1, eM);                          // one pocket record + consistent hashes
+            CHECK(validHashes(p1, P_REGS, 2) == 2 && validHashes(m1, M_REGS, 19) == 19);
+            CHECK_SAME(slurp(NAND_P), s.pEnc);                               // the first resident: byte-identical
+            CHECK_SAME(slurp("nand/Villager1/personalHeader.dat"), g1Hdr);
+            CHECK_SAME(slurp(sd("Villager1/backup_personal.dat")), g1Enc);
+            CHECK(!fileThere(sd("backup_personal.dat")));
+            size_t diff = 0; for (size_t i = 0; i < p1.size(); i++) diff += p1[i] != g1[i];
+            size_t diffM = 0; for (size_t i = 0; i < m1.size(); i++) diffM += m1[i] != s.mPlain[i];
+            printf("    after Apply (ticket in slot %d): %s 2/2, main 19/19; bytes changed: %zu in %s, %zu in main.dat; %s untouched\n",
+                   freeSlot, n1.c_str(), diff, n1.c_str(), diffM, n0.c_str());
+        });
+        quitFromPanel(); });
+    launch(w, "Save Doctor on the second resident", [&]() {
+        idle(2); panel(P_POCKETS, P_SYSTEM); systemRow(ROW_DOCTOR); SEE("Run the Save Doctor?"); confirmHold(); SEE("Repair finished");
+        press(A); idle(2); panel(P_SYSTEM, P_POCKETS); quitFromPanel(); },
+        [&]() { CHECK(validHashes(plainV1(), P_REGS, 2) == 2); CHECK_SAME(slurp(NAND_P), s.pEnc); });
+    launch(w, "restore the second resident's backup", [&]() {
+        idle(2); panel(P_POCKETS, P_SYSTEM); systemRow(ROW_RESTORE); confirmHold(); idle(4);
+        panel(P_SYSTEM, P_POCKETS); quitFromPanel(); },
+        [&]() { CHECK_SAME(slurp(V1), g1Enc); CHECK_SAME(slurp(NAND_P), s.pEnc);
+                CHECK(validHashes(nandPlainM(s), M_REGS, 19) == 19);
+                printf("    after restore: %s's file identical to the dump, %s untouched\n", n1.c_str(), n0.c_str()); });
+    g_arg0 = "app"; g_arg1.clear();
+}
+
 // ---- lists from catalogue.ac ----
 static int g_rxSock = -1;
 static void rxSend(const std::string& code, const std::string& body) {            // probe side: the phone
@@ -1493,6 +1576,7 @@ int main(int argc, char** argv) {
         { "fast_presses", scnFastPresses },
         { "other_residents", scnResidents },
         { "edit_other_resident", scnEditOtherResident },
+        { "real_save_resident", scnRealSaveResident },
         { "catalogue_lists", scnLists },
         { "bag_slots", scnBag },
         { "launch_guards", scnGuards },
