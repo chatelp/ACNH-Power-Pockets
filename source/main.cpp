@@ -11,6 +11,7 @@
 #include <cctype>
 #include <mutex>
 #include <atomic>
+#include <sys/stat.h>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -22,6 +23,36 @@
 #include "pp_ui.h"
 #include "pp_net.h"
 #include "pp_strings.h"
+
+// --- Power Pockets: the files of the resident being edited. The ONE exception to the
+// untouched engine: its save and backup path strings became these variables (same values for
+// the first resident, Villager0). useResidentFiles() sets them once, before the save is read;
+// nothing else writes them. tools/check_engine_untouched.py checks both.
+static char g_pPath[FS_MAX_PATH] = "/Villager0/personal.dat";
+static char g_pHdrPath[FS_MAX_PATH] = "/Villager0/personalHeader.dat";
+static char g_bakPFs[FS_MAX_PATH] = "/switch/acnh_power_pockets/backup_personal.dat";
+static char g_bakMFs[FS_MAX_PATH] = "/switch/acnh_power_pockets/backup_main.dat";
+static char g_bakPSd[FS_MAX_PATH] = "sdmc:/switch/acnh_power_pockets/backup_personal.dat";
+static char g_bakMSd[FS_MAX_PATH] = "sdmc:/switch/acnh_power_pockets/backup_main.dat";
+static char g_dmgPFs[FS_MAX_PATH] = "/switch/acnh_power_pockets/damaged_personal.dat";
+static char g_dmgMFs[FS_MAX_PATH] = "/switch/acnh_power_pockets/damaged_main.dat";
+static char g_layPSd[FS_MAX_PATH] = "sdmc:/switch/acnh_power_pockets/layout_personal.dat";
+static char g_layMSd[FS_MAX_PATH] = "sdmc:/switch/acnh_power_pockets/layout_main.dat";
+// Resident 0: the files above, unchanged. Resident N (1..7): Villager<N> in the save, and the
+// SD files in <app folder>/Villager<N>/, so that a backup never mixes two residents.
+static void useResidentFiles(int n) {
+    if (n < 1 || n > 7) return;
+    snprintf(g_pPath, sizeof g_pPath, "/Villager%d/personal.dat", n);
+    snprintf(g_pHdrPath, sizeof g_pHdrPath, "/Villager%d/personalHeader.dat", n);
+    snprintf(g_bakPFs, sizeof g_bakPFs, "/switch/acnh_power_pockets/Villager%d/backup_personal.dat", n);
+    snprintf(g_bakMFs, sizeof g_bakMFs, "/switch/acnh_power_pockets/Villager%d/backup_main.dat", n);
+    snprintf(g_bakPSd, sizeof g_bakPSd, "sdmc:/switch/acnh_power_pockets/Villager%d/backup_personal.dat", n);
+    snprintf(g_bakMSd, sizeof g_bakMSd, "sdmc:/switch/acnh_power_pockets/Villager%d/backup_main.dat", n);
+    snprintf(g_dmgPFs, sizeof g_dmgPFs, "/switch/acnh_power_pockets/Villager%d/damaged_personal.dat", n);
+    snprintf(g_dmgMFs, sizeof g_dmgMFs, "/switch/acnh_power_pockets/Villager%d/damaged_main.dat", n);
+    snprintf(g_layPSd, sizeof g_layPSd, "sdmc:/switch/acnh_power_pockets/Villager%d/layout_personal.dat", n);
+    snprintf(g_layMSd, sizeof g_layMSd, "sdmc:/switch/acnh_power_pockets/Villager%d/layout_main.dat", n);
+}
 
 // ================= v1.2 DUAL-FILE SAVE ENGINE =================
 struct XorShift128 {
@@ -260,8 +291,8 @@ static bool backupToSd(const uint8_t* pers, size_t pSz, const uint8_t* main, siz
         Result wr = fsFileWrite(&f, 0, d, s, FsWriteOption_Flush);
         fsFileClose(&f); return R_SUCCEEDED(wr);
     };
-    bool ok = writeOne("/switch/acnh_power_pockets/backup_personal.dat", pers, pSz) &&
-              writeOne("/switch/acnh_power_pockets/backup_main.dat", main, mSz);
+    bool ok = writeOne(g_bakPFs, pers, pSz) &&
+              writeOne(g_bakMFs, main, mSz);
     fsFsClose(&sd);
     if (!ok) snprintf(bakMsg, sizeof(bakMsg), "BAK write failed!");
     return ok;
@@ -445,6 +476,13 @@ int main(int argc, char** argv) {
     };
     reloadLists();
 
+    // --- Power Pockets: the resident to edit, given by the app's own restart (--resident=N).
+    // Its save files and its SD backups (a folder of its own) replace the first resident's.
+    const int editResident = pp::residentArg(argc, argv);
+    useResidentFiles(editResident);
+    const std::string resDir = editResident ? sdDir + "Villager" + std::to_string(editResident) + "/" : sdDir;
+    if (editResident) mkdir(resDir.c_str(), 0777);
+
     FsFileSystem fs; FsSaveDataAttribute attr; memset(&attr, 0, sizeof(attr));
     attr.application_id = 0x01006F8002326000ull; attr.save_data_type = 3;
     Result rc = fsOpenSaveDataFileSystem(&fs, FsSaveDataSpaceId_User, &attr);
@@ -454,8 +492,8 @@ int main(int argc, char** argv) {
     uint8_t *mainData=nullptr, *mHdr=nullptr, *origM=nullptr;
 
     if (R_SUCCEEDED(rc)) {
-        personal = readSaveFile(&fs, "/Villager0/personal.dat", pSz);
-        pHdr = readSaveFile(&fs, "/Villager0/personalHeader.dat", pHdrSz);
+        personal = readSaveFile(&fs, g_pPath, pSz);
+        pHdr = readSaveFile(&fs, g_pHdrPath, pHdrSz);
         mainData = readSaveFile(&fs, "/main.dat", mSz);
         mHdr = readSaveFile(&fs, "/mainHeader.dat", mHdrSz);
         if (personal && mainData) {
@@ -503,16 +541,16 @@ int main(int argc, char** argv) {
         { // ---- v1.4.3: pick the BEST layout, never pollute the cache ----
             static Region cacheP[16]; static Region cacheM[32];
             int cachePC = 0, cacheMC = 0;
-            loadLayout("sdmc:/switch/acnh_power_pockets/layout_personal.dat", cacheP, cachePC, 16, pSz);
-            loadLayout("sdmc:/switch/acnh_power_pockets/layout_main.dat", cacheM, cacheMC, 32, mSz);
+            loadLayout(g_layPSd, cacheP, cachePC, 16, pSz);
+            loadLayout(g_layMSd, cacheM, cacheMC, 32, mSz);
             if (pRegC > 0 && pRegC >= cachePC) {
-                saveLayout("sdmc:/switch/acnh_power_pockets/layout_personal.dat", pReg, pRegC);
+                saveLayout(g_layPSd, pReg, pRegC);
             } else if (cachePC > 0) {
                 for (int i = 0; i < cachePC; i++) pReg[i] = cacheP[i];
                 pRegC = cachePC;
             }
             if (mRegC > 0 && mRegC >= cacheMC) {
-                saveLayout("sdmc:/switch/acnh_power_pockets/layout_main.dat", mReg, mRegC);
+                saveLayout(g_layMSd, mReg, mRegC);
             } else if (cacheMC > 0) {
                 for (int i = 0; i < cacheMC; i++) mReg[i] = cacheM[i];
                 mRegC = cacheMC;
@@ -563,7 +601,7 @@ int main(int argc, char** argv) {
                     return R_SUCCEEDED(w2);
                 };
 
-                if (writeNand("/Villager0/personal.dat", outP, pSz) && writeNand("/main.dat", outM, mSz)) {
+                if (writeNand(g_pPath, outP, pSz) && writeNand("/main.dat", outM, mSz)) {
                     fsFsCommit(&fs);
                     memcpy(origP, outP, pSz); memcpy(personal, outP, pSz); CryptACNH(pHdr, personal, pSz);
                     memcpy(origM, outM, mSz); memcpy(mainData, outM, mSz); CryptACNH(mHdr, mainData, mSz);
@@ -585,8 +623,8 @@ int main(int argc, char** argv) {
     // changed: System panel + danger dialog instead of a raw trigger press.
     // ======================================================================
     auto doRestore = [&]() {
-                    FILE* fp = fopen("sdmc:/switch/acnh_power_pockets/backup_personal.dat", "rb");
-                    FILE* fm = fopen("sdmc:/switch/acnh_power_pockets/backup_main.dat", "rb");
+                    FILE* fp = fopen(g_bakPSd, "rb");
+                    FILE* fm = fopen(g_bakMSd, "rb");
                     if (!fp || !fm) {
                         snprintf(g_status_buf, sizeof(g_status_buf), "Restore failed: backup files missing!");
                     } else {
@@ -608,7 +646,7 @@ int main(int argc, char** argv) {
                                     Result w2 = fsFileWrite(&f, 0, buf, sz, FsWriteOption_Flush); fsFileClose(&f);
                                     return R_SUCCEEDED(w2);
                                 };
-                                if (writeNand2("/Villager0/personal.dat", bp, pSz) && writeNand2("/main.dat", bm, mSz)) {
+                                if (writeNand2(g_pPath, bp, pSz) && writeNand2("/main.dat", bm, mSz)) {
                                     fsFsCommit(&fs);
                                     memcpy(origP, bp, pSz);
                                     memcpy(origM, bm, mSz);
@@ -646,8 +684,8 @@ int main(int argc, char** argv) {
                                 Result w = fsFileWrite(&f, 0, d, s, FsWriteOption_Flush);
                                 fsFileClose(&f); return R_SUCCEEDED(w);
                             };
-                            forensics = wrFile("/switch/acnh_power_pockets/damaged_personal.dat", origP, pSz) &&
-                                        wrFile("/switch/acnh_power_pockets/damaged_main.dat", origM, mSz);
+                            forensics = wrFile(g_dmgPFs, origP, pSz) &&
+                                        wrFile(g_dmgMFs, origM, mSz);
                             fsFsClose(&sd2);
                         }
                         // 2) Re-heal all detected regions
@@ -665,7 +703,7 @@ int main(int argc, char** argv) {
                             Result w = fsFileWrite(&f, 0, buf, sz, FsWriteOption_Flush); fsFileClose(&f);
                             return R_SUCCEEDED(w);
                         };
-                        bool ok = writeNandR("/Villager0/personal.dat", personal, pSz) && writeNandR("/main.dat", mainData, mSz);
+                        bool ok = writeNandR(g_pPath, personal, pSz) && writeNandR("/main.dat", mainData, mSz);
                         if (ok) fsFsCommit(&fs);
                         CryptACNH(pHdr, personal, pSz); CryptACNH(mHdr, mainData, mSz);
                         if (ok) snprintf(g_status_buf, sizeof(g_status_buf), forensics ? "REPAIRED! Quit fully, then try the game." : "REPAIRED (no forensic copy) - quit & try game");
@@ -750,8 +788,8 @@ int main(int argc, char** argv) {
     // write since the game last saved. The mark file holds the signature of the state the
     // app wrote last. Same state at launch => the game has not saved in between => the pair
     // on the SD card is still that pre-edit state and must NOT be overwritten.
-    const std::string sessP = sdDir + "session_personal.dat", sessM = sdDir + "session_main.dat";
-    const std::string markPath = sdDir + "session_mark.txt";
+    const std::string sessP = resDir + "session_personal.dat", sessM = resDir + "session_main.dat";
+    const std::string markPath = resDir + "session_mark.txt";
     auto currentSig = [&]() { return pp::stateSignature(origP, pSz, origM, mSz); };   // origP/origM = validated console state
     bool sessionBackupDone = editSupported && pp::fileSize(sessP.c_str()) == (long)pSz && pp::fileSize(sessM.c_str()) == (long)mSz &&
                              pp::stateMarkMatches(markPath.c_str(), currentSig());
@@ -822,8 +860,8 @@ int main(int argc, char** argv) {
     // writes (pockets, the 4 values, the 8 heal fields). Catches empty, truncated,
     // damaged and foreign backups, and backups made before the game last saved.
     hooks.checkBackup = [&](bool session) -> pp::BackupCheck {
-        std::string bp = sdDir + (session ? "session_personal.dat" : "backup_personal.dat");
-        std::string bm = sdDir + (session ? "session_main.dat" : "backup_main.dat");
+        std::string bp = resDir + (session ? "session_personal.dat" : "backup_personal.dat");
+        std::string bm = resDir + (session ? "session_main.dat" : "backup_main.dat");
         long s1 = pp::fileSize(bp.c_str()), s2 = pp::fileSize(bm.c_str());
         if (s1 < 0 || s2 < 0) return pp::BC_MISSING;
         if ((size_t)s1 != pSz || (size_t)s2 != mSz) return pp::BC_SIZE;
@@ -873,8 +911,8 @@ int main(int argc, char** argv) {
     };
     // SD only: makes the pre-edit backup the source of the regular restore block.
     hooks.sessionToBackup = [&]() -> bool {
-        return pp::copyFile(sessP.c_str(), (sdDir + "backup_personal.dat").c_str()) &&
-               pp::copyFile(sessM.c_str(), (sdDir + "backup_main.dat").c_str());
+        return pp::copyFile(sessP.c_str(), (resDir + "backup_personal.dat").c_str()) &&
+               pp::copyFile(sessM.c_str(), (resDir + "backup_main.dat").c_str());
     };
 
     // Read-only: the Stalk Market as the game stored it in main.dat (never written).
@@ -906,10 +944,10 @@ int main(int argc, char** argv) {
             }
             d.poisonAllZero = allZero;
         }
-        d.backupPersonal = pp::fileSize((sdDir + "backup_personal.dat").c_str());
-        d.backupMain = pp::fileSize((sdDir + "backup_main.dat").c_str());
-        d.sessionPersonal = pp::fileSize((sdDir + "session_personal.dat").c_str());
-        d.sessionMain = pp::fileSize((sdDir + "session_main.dat").c_str());
+        d.backupPersonal = pp::fileSize((resDir + "backup_personal.dat").c_str());
+        d.backupMain = pp::fileSize((resDir + "backup_main.dat").c_str());
+        d.sessionPersonal = pp::fileSize((resDir + "session_personal.dat").c_str());
+        d.sessionMain = pp::fileSize((resDir + "session_main.dat").c_str());
     };
     hooks.keyboard = [](const char* guide, const char* initial) { return showKeyboard(guide, initial); };
     hooks.reloadLists = reloadLists;
@@ -971,9 +1009,10 @@ int main(int argc, char** argv) {
         } else saveRoot = "can't be listed";
     }
     if (editSupported) {
-        hooks.residents.push_back({ 0, pp::playerName(personal, pSz) });
-        residentsLine = hooks.residents[0].name + " (0)";
-        for (int dir = 1; dir <= 7; dir++) {                     // the name is near the start: decrypt only that much
+        hooks.residents.push_back({ editResident, pp::playerName(personal, pSz) });   // the one the engine read
+        residentsLine = hooks.residents[0].name + " (" + std::to_string(editResident) + ", edited)";
+        for (int dir = 0; dir <= 7; dir++) {                     // the name is near the start: decrypt only that much
+            if (dir == editResident) continue;
             char pPath[FS_MAX_PATH], hPath[FS_MAX_PATH];
             memset(pPath, 0, sizeof pPath); memset(hPath, 0, sizeof hPath);
             snprintf(pPath, sizeof pPath, "/Villager%d/personal.dat", dir);
@@ -1002,8 +1041,13 @@ int main(int argc, char** argv) {
     pp::EngineHooks viewHooks;
     int wantResident = -1;
     hooks.selectResident = [&](int dir) { wantResident = dir; };
+    std::sort(hooks.residents.begin(), hooks.residents.end(), [](const pp::EngineHooks::Resident& a, const pp::EngineHooks::Resident& b) { return a.dir < b.dir; });
+    hooks.editing = hooks.resident = editResident;
+    hooks.loanUnknown = editResident != 0;                        // house 0's loan is the first resident's (upstream)
+    int restartResident = -1;                                     // set by "Edit <name>'s pockets": restart on that resident
+    hooks.editResident = [&](int dir) { restartResident = dir; };
     auto showResident = [&](int dir) {
-        if (dir == 0) { ui.start(hooks); return; }
+        if (dir == editResident) { ui.start(hooks); return; }
         if (!readResident(dir, viewP, 0)) return;
         viewHooks = hooks;                                        // same items, favorites, lists, turnips, clock
         viewHooks.editSupported = false;                          // read-only mode: no edit, Apply, restore or Doctor
@@ -1013,7 +1057,7 @@ int main(int argc, char** argv) {
         viewHooks.writeSessionBackup = []() { return false; };
         viewHooks.sessionToBackup = []() { return false; };
         viewHooks.resident = dir;
-        viewHooks.loanUnknown = true;                             // house 0's loan is the first resident's (upstream)
+        viewHooks.loanUnknown = dir != 0;                         // house 0's loan is the first resident's (upstream)
         viewHooks.startupNote.clear();
         uint8_t* v = viewP.data();
         const int slots = pp::slotsFromBagCount(LE32(v + pp::BAG_COUNT_OFF_30));
@@ -1021,7 +1065,7 @@ int main(int argc, char** argv) {
         viewVals[0] = DecInt(LE32(v + WALLET_OFF), v[WALLET_OFF+6], LE16(v + WALLET_OFF + 4));
         viewVals[1] = DecInt(LE32(v + BANK_OFF), v[BANK_OFF+6], LE16(v + BANK_OFF + 4));
         viewVals[2] = DecInt(LE32(v + MILES_OFF), v[MILES_OFF+6], LE16(v + MILES_OFF + 4));
-        viewVals[3] = 0;
+        viewVals[3] = dir == 0 ? g_vals[3] : 0;                   // read by the engine from house 0
         viewHooks.vals = viewVals;
         viewHooks.info = [&](pp::InfoData& d) {
             hooks.info(d);
@@ -1195,6 +1239,13 @@ int main(int argc, char** argv) {
             svcSleepThread(16000000);
         }
         consoleExit(NULL);
+    }
+    // --- Power Pockets: "Edit <name>'s pockets": start again on that resident (the engine reads
+    // the save once, at launch, for one resident). Same path as the restart after an update.
+    if (restartResident >= 0 && !installUpdateNow && envHasNextLoad()) {
+        const std::string self = !selfPath.empty() ? selfPath : updPaths.nro();
+        const std::string args = "\"" + self + "\"" + (restartResident ? " --resident=" + std::to_string(restartResident) : std::string());
+        envSetNextLoad(self.c_str(), args.c_str());
     }
     return 0;
 }

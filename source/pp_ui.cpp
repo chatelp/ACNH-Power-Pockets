@@ -227,12 +227,26 @@ struct Ui::Impl {
         return fmt("%s %s%d", itemName(hand.id).c_str(), S::TIMES, hand.qty);
     }
     // ---- Other residents (read-only view) ----
-    bool viewingOther() const { return e->resident != 0; }
+    bool viewingOther() const { return e->resident != e->editing; }
     std::string residentName(int dir) const {
         for (const auto& r : e->residents) if (r.dir == dir) return r.name.empty() ? fmt("Resident %d", dir + 1) : r.name;
         return fmt("Resident %d", dir + 1);
     }
-    std::string roError() const { return viewingOther() ? fmt(S::E_RO_RESIDENT_FMT, residentName(0).c_str()) : std::string(S::E_RO); }
+    std::string roError() const { return viewingOther() ? fmt(S::E_RO_RESIDENT_FMT, residentName(e->resident).c_str()) : std::string(S::E_RO); }
+    // "Edit <name>'s pockets": the engine reads one resident per launch, so the app restarts.
+    void askEditResident() {
+        if (!viewingOther() || !e->editResident) return;
+        if (pending() > 0) { setToast(T_WARN, S::T_RESIDENT_PENDING); return; }
+        const int dir = e->resident;
+        const std::string name = residentName(dir);
+        Modal d; d.kind = Modal::DIALOG; d.title = fmt(S::ED_TITLE_FMT, name.c_str());
+        d.body.push_back(fmt(S::ED_B1_FMT, name.c_str()));
+        if (dir != 0) d.body.push_back(S::ED_B2);
+        DialogButton no; no.label = S::B_CANCEL; d.buttons.push_back(no);
+        DialogButton go; go.label = S::B_RESTART; go.run = [this, dir]() { e->editResident(dir); quit = true; }; d.buttons.push_back(go);
+        d.safe = 0; d.focus = 1;
+        push(d);
+    }
     void switchResident(int step) {
         const int n = (int)e->residents.size();
         if (n < 2 || !e->selectResident) return;
@@ -562,6 +576,7 @@ struct Ui::Impl {
         int& f = focus[P_POCKETS];
         if (f >= e->pockets.count) f = 0;
         if (down & (HidNpadButton_ZL | HidNpadButton_ZR)) { switchResident((down & HidNpadButton_ZR) ? 1 : -1); return; }
+        if (down & HidNpadButton_X) { askEditResident(); return; }
         int col = f / 10, row = f % 10;
         if ((nav & HidNpadButton_AnyUp) && row > 0) { f--; dirty = true; }
         if ((nav & HidNpadButton_AnyDown) && row < 9) { f++; dirty = true; }
@@ -2420,6 +2435,7 @@ struct Ui::Impl {
             if (panel == P_POCKETS && e->residents.size() > 1) {
                 left.push_back({ "ZL", false, "", false, false });
                 left.push_back({ "ZR", false, S::H_RESIDENT, false, false });
+                if (viewingOther()) left.push_back({ "X", true, S::H_EDIT, false, false });
             }
             if (panel == P_CATALOG) {
                 left.push_back({ "X", true, S::H_SEARCH, !itemsLoaded(), false });

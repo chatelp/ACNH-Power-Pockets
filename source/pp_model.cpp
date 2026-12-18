@@ -32,6 +32,14 @@ bool validSlot(int slot) { return slot >= 1 && slot <= SLOT_COUNT; }
 bool validPlaceId(uint16_t id) { return id <= ID_MAX_VALID; }
 int slotsFromBagCount(uint32_t n) { return n == 0 ? 20 : n == 10 ? 30 : n == 20 ? 40 : 20; }
 
+int residentArg(int argc, char** argv) {
+    for (int i = 1; i < argc && argv; i++) {
+        const char* a = argv[i];
+        if (a && strncmp(a, "--resident=", 11) == 0 && a[11] >= '1' && a[11] <= '7' && a[12] == 0) return a[11] - '0';
+    }
+    return 0;
+}
+
 void PadHistory::feed(std::vector<PadSample> samples, std::vector<uint64_t>& presses) {
     if (samples.empty()) return;
     std::sort(samples.begin(), samples.end(), [](const PadSample& a, const PadSample& b) { return a.seq < b.seq; });

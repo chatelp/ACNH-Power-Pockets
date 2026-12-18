@@ -46,6 +46,22 @@ UP_DIR, OUR_DIR = "switch/acnh_editor/", "switch/acnh_power_pockets/"
 PATH_LITERAL = re.compile(r'"(?:sdmc:)?/switch/acnh_editor/(?:backup|damaged|layout)_(?:personal|main)\.dat"')
 EXPECTED_PATHS = 10     # 2 backup (write) + 4 layout + 2 backup (restore) + 2 damaged
 
+# The resident exception (other residents of the island, 18/12): the engine's save and backup
+# path strings became variables, same values for the first resident. Exactly these strings,
+# exactly this many times; set only in useResidentFiles(), called once.
+D = "/switch/acnh_power_pockets/"
+RESIDENT_VARS = [
+    ('"sdmc:' + D + 'backup_personal.dat"', "g_bakPSd", 1), ('"sdmc:' + D + 'backup_main.dat"', "g_bakMSd", 1),
+    ('"sdmc:' + D + 'layout_personal.dat"', "g_layPSd", 2), ('"sdmc:' + D + 'layout_main.dat"', "g_layMSd", 2),
+    ('"' + D + 'backup_personal.dat"', "g_bakPFs", 1), ('"' + D + 'backup_main.dat"', "g_bakMFs", 1),
+    ('"' + D + 'damaged_personal.dat"', "g_dmgPFs", 1), ('"' + D + 'damaged_main.dat"', "g_dmgMFs", 1),
+    ('"/Villager0/personalHeader.dat"', "g_pHdrPath", 1), ('"/Villager0/personal.dat"', "g_pPath", 4),
+]
+def as_resident(text):
+    for lit, var, _ in RESIDENT_VARS:
+        text = text.replace(lit, var)
+    return text
+
 failed = False
 renamed = 0
 for (a, b), name in ZONES:
@@ -56,7 +72,7 @@ for (a, b), name in ZONES:
         print(f"[FAIL] lines {a:>3}-{b:<3} {name}: unexpected use of the SD folder name")
         continue
     renamed += paths
-    n = cur.count(block.replace(UP_DIR, OUR_DIR))
+    n = cur.count(as_resident(block.replace(UP_DIR, OUR_DIR)))
     status = "OK " if n == 1 else "FAIL"
     if n != 1:
         failed = True
@@ -71,6 +87,22 @@ print(f"[{'OK ' if ok else 'FAIL'}] SD folder: {renamed} engine path strings ren
 
 def count(text, pat):
     return len(re.findall(pat, text))
+
+
+# Each resident variable: in the engine exactly where its string was, declared once, written
+# only by useResidentFiles() (one snprintf), which main() calls once.
+up_engine = "\n".join("\n".join(up_lines[a - 1:b]) for (a, b), _ in ZONES).replace(UP_DIR, OUR_DIR)
+code = re.sub(r"//[^\n]*", "", cur)                               # comments don't count
+fn = re.search(r"static void useResidentFiles\(int n\) \{.*?\n\}", code, re.S)
+ok = fn is not None and count(code, r"\buseResidentFiles\(") == 2     # its definition and one call
+for lit, var, n in RESIDENT_VARS:
+    uses = up_engine.count(lit)
+    body = fn.group(0) if fn else ""
+    ok &= uses == n
+    ok &= count(code, r"\b" + var + r"\b") == n + 1 + 2          # engine uses + declaration + snprintf(var, sizeof var
+    ok &= count(body, r"\b" + var + r"\b") == 2
+failed |= not ok
+print(f"[{'OK ' if ok else 'FAIL'}] resident paths: {sum(n for _, _, n in RESIDENT_VARS)} engine path strings became variables, set only in useResidentFiles(), called once")
 
 
 checks = [
@@ -116,6 +148,6 @@ for name in ("pp_update.h", "pp_update.cpp", "pp_net.h", "pp_net.cpp", "pp_lists
     print(f"[{'OK ' if ok else 'FAIL'}] {name} knows nothing of the save, and always checks certificates" + ("" if ok else f": {bad}"))
 
 print()
-print("ENGINE UNTOUCHED (apart from the SD folder name in its path strings)" if not failed else "ENGINE CHECK FAILED")
+print("ENGINE UNTOUCHED (apart from the SD folder name and the resident in its path strings)" if not failed else "ENGINE CHECK FAILED")
 print("Visual check of the moves: git diff -w --color-moved=zebra", REF, "-- source/main.cpp")
 sys.exit(1 if failed else 0)

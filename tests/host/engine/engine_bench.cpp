@@ -56,6 +56,7 @@ static const uint16_t ID_NMT = 0x16DB, ID_WOOD = 0x0AD0, ID_APPLE = 0x08A5, ID_G
 static int g_fail = 0, g_pass = 0;
 static int g_sysRow = 0;                                        // System panel cursor (row 0 at launch, kept between visits)
 static std::string g_arg0 = "app";                             // argv[0], the address of the .nro
+static std::string g_arg1;                                      // argv[1] if not empty (the app's own restart arguments)
 static bool g_rawStart = false;                                 // true: the script starts on the very first frame
 static const char* g_scn = "";
 static std::string g_repo, g_tmp;
@@ -226,8 +227,8 @@ static void launch(const World& w, const char* label, Build build, After after) 
         g_fail = 0; g_pass = 0; g_sysRow = 0;
         if (!g_rawStart) idle(2);                             // a real player never presses on the first frame
         build();
-        std::string arg0 = g_arg0; char* argv[] = { &arg0[0], nullptr };
-        pp_app_main(1, argv);
+        std::string arg0 = g_arg0, arg1 = g_arg1; char* argv[] = { &arg0[0], g_arg1.empty() ? nullptr : &arg1[0], nullptr };
+        pp_app_main(g_arg1.empty() ? 1 : 2, argv);
         after();
         CHECK(script.empty());                                // the app consumed the whole script
         FILE* f = fopen((g_tmp + "/passes.txt").c_str(), "ab");
@@ -245,7 +246,7 @@ template <class Build> static void launch(const World& w, const char* label, Bui
 // ------------------------------ script helpers -----------------------------
 static const uint64_t A = HidNpadButton_A, B = HidNpadButton_B, Y = HidNpadButton_Y, L = HidNpadButton_L, R = HidNpadButton_R,
                       UP = HidNpadButton_Up, DOWN = HidNpadButton_Down, LEFT = HidNpadButton_Left, RIGHT = HidNpadButton_Right,
-                      PLUS = HidNpadButton_Plus, MINUS = HidNpadButton_Minus, ZL = HidNpadButton_ZL, ZR = HidNpadButton_ZR;
+                      PLUS = HidNpadButton_Plus, MINUS = HidNpadButton_Minus, ZL = HidNpadButton_ZL, ZR = HidNpadButton_ZR, X = HidNpadButton_X;
 enum { P_POCKETS, P_FAVS, P_CATALOG, P_MONEY, P_TURNIPS, P_LOADOUTS, P_SYSTEM };
 enum { ROW_RESTORE, ROW_SESSION, ROW_DOCTOR };
 static const int HOLD_FRAMES = 110;                             // 1.76 s of virtual time > 1.5 s
@@ -1116,9 +1117,9 @@ static void scnResidents(const Save& s0) {
     launch(w, "view, nothing written", [&]() {
         idle(2); SEE("20 slots");
         press(ZR); idle(2);
-        SEE("Marie's pockets: view only for now"); SEE("golden axe");
+        SEE("Marie's pockets: view only"); SEE("golden axe");
         press(Y); idle(2); SEE("Holding: golden axe");                 // taking an item copies it into the hand: allowed
-        press(DOWN); press(Y); idle(2); SEE("Only "); press(A); idle(2); // placing it here is an edit: refused
+        press(DOWN); press(Y); idle(2); SEE("Press X on Pockets to edit them"); press(A); idle(2); // placing it here is an edit: refused
         panel(P_POCKETS, P_MONEY); SEE("House loan"); SEE("house loan is known");
         panel(P_MONEY, P_SYSTEM);
         systemRow(ROW_RESTORE); SEE("Not available right now"); press(A); idle(2);
@@ -1137,6 +1138,60 @@ static void scnResidents(const Save& s0) {
         probe([&, mo = m]() { Bytes eP = s0.pPlain, eM = s0.mPlain; expectApply(eP, eM, mo); CHECK_SAME(nandPlainP(s0), eP); });
         quitFromPanel(); },
         [&]() { villager1Same(); CHECK(!fileThere("nand/Villager2/personalHeader.dat")); });
+}
+
+// Editing another resident: the app restarts on them; Apply, backups and restore touch their
+// files only, in a folder of their own; the first resident's file stays byte-identical.
+static void scnEditOtherResident(const Save& s0) {
+    g_scn = "edit_other_resident";
+    World w = makeWorld(g_scn, s0);
+    Bytes p1 = s0.pPlain;                                    // Villager1: Marie, a golden axe in slot 1
+    for (int i = 0; i < 10; i++) { uint16_t ch = i < 5 ? (uint8_t)"Marie"[i] : 0; p1[0xC268 + 2 * i] = ch & 0xFF; p1[0xC268 + 2 * i + 1] = ch >> 8; }
+    rec(&p1[POCKETS], 1, ID_GAXE, 0, 0, 0, 0);
+    fixHashes(p1, P_REGS, 2);                                // a valid save: the app would refuse a stale hash
+    Bytes p1Enc = p1; CryptACNH(s0.pHdr.data(), p1Enc.data(), p1Enc.size());
+    std::string cmd = "mkdir -p '" + w.root + "/nand/Villager1'";
+    CHECK(system(cmd.c_str()) == 0);
+    writeFile(w.root + "/nand/Villager1/personal.dat", p1Enc);
+    writeFile(w.root + "/nand/Villager1/personalHeader.dat", s0.pHdr);
+    const char* V1 = "nand/Villager1/personal.dat";
+    auto plainV1 = [&]() { Bytes b = slurp(V1); if (!b.empty()) CryptACNH(s0.pHdr.data(), b.data(), b.size()); return b; };
+    static Model mm; mm = s0.model; memcpy(mm.pockets, &p1[POCKETS], sizeof mm.pockets);
+    g_arg0 = NRO; g_arg1.clear();
+    launch(w, "X restarts on Marie", [&]() {
+        idle(2); press(ZR); idle(2); SEE("Marie's pockets: view only");
+        press(X); idle(2); SEE("Edit Marie's pockets?");
+        script.push_back({ A, nullptr });                                    // "Restart on them" has the focus
+    }, [&]() { CHECK(counters.nandWrites == 0); CHECK(net.nextLoad == NRO && net.nextArgs == std::string("\"") + NRO + "\" --resident=1"); });
+    g_arg1 = "--resident=1";
+    launch(w, "Marie: Apply", [&]() {
+        idle(2); SEE("Marie \xC2\xB7 20 slots"); NOT_SEE("view only");
+        placeTicket(mm, 5);
+        applyFromPanel(); SEE("Changes applied");
+        probe([&, mo = mm]() {
+            Bytes eP = p1, eM = s0.mPlain; expectApply(eP, eM, mo);
+            CHECK_SAME(plainV1(), eP);                                       // Marie: pockets, values, hashes
+            CHECK_SAME(nandPlainM(s0), eM);
+            CHECK_SAME(slurp(NAND_P), s0.pEnc);                              // Pierre: byte-identical
+            CHECK(fileThere(sd("Villager1/backup_personal.dat")) && fileThere(sd("Villager1/session_personal.dat")));
+            CHECK(!fileThere(sd("backup_personal.dat")) && !fileThere(sd("session_personal.dat")));
+            CHECK_SAME(slurp(sd("Villager1/backup_personal.dat")), p1Enc);   // the state before the Apply
+        });
+        press(ZR); idle(2); SEE("view only"); NOT_SEE("Marie's pockets"); NOT_SEE("Marie \xC2\xB7");   // the first resident, read-only now
+        press(ZL); idle(2);
+        quitFromPanel(); }, [&]() { CHECK_SAME(slurp(NAND_P), s0.pEnc); });
+    launch(w, "Marie: restore her backup", [&]() {
+        idle(2); panel(P_POCKETS, P_SYSTEM);
+        systemRow(ROW_RESTORE); confirmHold(); idle(4);
+        panel(P_SYSTEM, P_POCKETS); quitFromPanel(); },
+        [&]() { CHECK_SAME(slurp(V1), p1Enc); CHECK_SAME(slurp(NAND_P), s0.pEnc); });
+    g_arg1.clear();
+    launch(w, "back on Pierre, his files untouched", [&]() {
+        idle(2); NOT_SEE("view only"); SEE("20 slots");
+        panel(P_POCKETS, P_SYSTEM); systemRow(ROW_RESTORE); SEE("Not available right now"); press(A); idle(2);   // no backup of Pierre's yet
+        panel(P_SYSTEM, P_POCKETS); quitFromPanel(); },
+        [&]() { CHECK_SAME(slurp(NAND_P), s0.pEnc); CHECK_SAME(slurp(V1), p1Enc); });
+    g_arg0 = "app";
 }
 
 // ---- lists from catalogue.ac ----
@@ -1437,6 +1492,7 @@ int main(int argc, char** argv) {
         { "developer", scnDeveloper },
         { "fast_presses", scnFastPresses },
         { "other_residents", scnResidents },
+        { "edit_other_resident", scnEditOtherResident },
         { "catalogue_lists", scnLists },
         { "bag_slots", scnBag },
         { "launch_guards", scnGuards },

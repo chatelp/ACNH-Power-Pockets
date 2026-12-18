@@ -80,6 +80,9 @@ int slotsFromBagCount(uint32_t bagCount);
 static const uint32_t PLAYER_NAME_OFF_30 = 0xC268;
 static const int PLAYER_NAME_CHARS = 10;
 std::string playerName(const uint8_t* personal, size_t size);
+// The resident to edit, from the app's own restart ("--resident=N", N from 1 to 7). 0 (the
+// first resident, Villager0) for anything else, as when started from the Homebrew Menu.
+int residentArg(int argc, char** argv);
 
 // Every button press, in order, from a controller's sample history. The console keeps the
 // last samples of each controller, numbered; reading only the latest state once a frame

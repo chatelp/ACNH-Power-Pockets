@@ -781,6 +781,17 @@ static void testPlayerName() {
     CHECK(playerName(nullptr, 0).empty());
 }
 
+static void testResidentArg() {
+    printf("--resident=N\n");
+    auto arg = [](std::vector<const char*> v) { std::vector<char*> a; for (const char* s : v) a.push_back((char*)s); return residentArg((int)a.size(), a.data()); };
+    CHECK(arg({ "app" }) == 0);
+    CHECK(arg({ "app", "--resident=1" }) == 1 && arg({ "app", "--resident=7" }) == 7);
+    CHECK(arg({ "app", "--resident=0" }) == 0 && arg({ "app", "--resident=8" }) == 0 && arg({ "app", "--resident=12" }) == 0);
+    CHECK(arg({ "app", "--resident=" }) == 0 && arg({ "app", "--resident=x" }) == 0 && arg({ "app", "--residents=1" }) == 0);
+    CHECK(arg({ "app", "other", "--resident=3" }) == 3);
+    CHECK(residentArg(0, nullptr) == 0);
+}
+
 static void testPadHistory() {
     printf("controller history (every press)\n");
     const uint64_t Y = 1u << 3, A = 1u << 0, UP = 1u << 13, DOWN = 1u << 15;
@@ -833,6 +844,7 @@ int main() {
     testCollections();
     testPlayerName();
     testPadHistory();
+    testResidentArg();
 
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
