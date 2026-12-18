@@ -35,6 +35,12 @@ $CXX $FLAGS -O1 -g -fsanitize=address,undefined \
 "$OUT/test_receive"
 
 echo
+echo "== unit tests (pp_designs) =="
+$CXX $FLAGS -O1 -g -fsanitize=address,undefined \
+    "$ROOT/source/pp_designs.cpp" "$ROOT/tests/host/test_designs.cpp" -o "$OUT/test_designs"
+"$OUT/test_designs"
+
+echo
 echo "== syntax check against libnx / SDL2 stubs =="
 for f in "$ROOT"/source/*.cpp; do
     echo "  $(basename "$f")"
