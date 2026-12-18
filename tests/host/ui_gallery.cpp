@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
     h.pockets = pockets; h.vals = vals; h.items = &items; h.favorites = &favs; h.stack = &stack; h.limits = &limits; h.glyphs = &glyphs;
     h.collections = &cols;
     h.saveReady = true; h.editSupported = true; h.loadoutNames = LOADOUT_NAMES; h.loadoutCount = 5;
-    h.sdDir = sd; h.version = "1.4.0";
+    h.sdDir = sd; h.version = "1.5.0";
     struct NoUpdater : Updater {                             // only there so that the button shows
         ReleaseInfo rel;
         bool online() override { return false; }
@@ -236,6 +236,28 @@ int main(int argc, char** argv) {
 
     (void)L;
     ui.shutdown();
+
+    // The island's other residents (made-up names): another resident's pockets, read-only,
+    // then X: "Edit Marie's pockets?", the app restarting on them.
+    {
+        uint8_t mp[POCKETS_BYTES]; clearAll(mp);
+        put(mp, 1, I("golden net"), 0);     put(mp, 2, I("golden watering can"), 0);
+        put(mp, 3, I("pear"), 9);           put(mp, 4, I("Nook Miles Ticket"), 9);
+        put(mp, 5, I("gold nugget"), 4);    put(mp, 6, I("pink cosmos"), 9);
+        put(mp, 7, I("orange pumpkin"), 9); put(mp, 8, I("large star fragment"), 0);
+        uint32_t mv[4] = { 8400, 1250000, 61200, 0 };
+        EngineHooks hv = h;
+        hv.pockets = mp; hv.vals = mv;
+        hv.residents = { { 0, "Sam" }, { 1, "Marie" } };
+        hv.resident = 1; hv.editing = 0; hv.editSupported = false; hv.loanUnknown = true;
+        hv.selectResident = [](int) {};
+        hv.editResident = [](int) {};
+        Ui uv; uv.init(ren, sd); uv.start(hv); idle(uv);
+        shot("resident-view");
+        press(uv, HidNpadButton_X); idle(uv);
+        shot("resident-edit");
+        uv.shutdown();
+    }
 
     // Lists from catalogue.ac: Your lists, one list open, and the Receive screen.
     {

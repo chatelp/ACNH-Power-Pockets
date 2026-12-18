@@ -74,6 +74,15 @@ Plan a room on [The ULTIMATE Catalogue](https://catalogue.ac), then send your li
 
 **Loadouts.** Five pocket setups saved on the SD card, with a preview.
 
+### Every resident of the island
+
+**ZL / ZR** on *Pockets* shows the pockets of the island's other residents, with their name. Viewing them is read-only. To edit them, press **X**: the app restarts on that resident, and *Pockets*, *Bells & Miles*, the Review and Apply work as for the first resident. Each resident's backups go to a folder of their own. Started from the Homebrew Menu, the app opens on the first resident. Checked in the game (ACNH 3.0.3): tickets placed in the second resident's pockets were there in their game.
+
+| | |
+|---|---|
+| ![Another resident's pockets, read-only, with X to edit them](docs/screenshots/resident-view.png) | ![Edit Marie's pockets? The app restarts on Marie](docs/screenshots/resident-edit.png) |
+| **Another resident**, read-only. **ZL / ZR** for the next one. | **X: edit them.** The app restarts on that resident. |
+
 ### Nothing is written until you apply
 
 Every edit stays in memory and is marked in amber. **+** opens the Review: each change as *before » after*. **Apply** writes them all in one go, **Discard** drops them, and quitting asks first.
@@ -117,7 +126,7 @@ Do this once, with a save you can afford to lose. It checks, on your console and
 
 Requirements: a Switch running Atmosphère, and Animal Crossing: New Horizons **3.0.x** (other save versions open read-only).
 
-1. Download `ACNH-Power-Pockets-v1.4.1.zip` (or whatever is newest) from the [latest release](../../releases/latest) and extract it to the root of the SD card. It creates `switch/acnh_power_pockets/`. Builds of every commit are also in the [Actions tab](../../actions) (GitHub login required).
+1. Download `ACNH-Power-Pockets-v1.5.0.zip` (or whatever is newest) from the [latest release](../../releases/latest) and extract it to the root of the SD card. It creates `switch/acnh_power_pockets/`. Builds of every commit are also in the [Actions tab](../../actions) (GitHub login required).
 2. Fully close the game: HOME › highlight Animal Crossing › **X** › Close. A suspended game overwrites your edits on its next autosave.
 3. Hold **R** while starting Animal Crossing to open the Homebrew Menu, then launch **ACNH Power Pockets**. Launching from the Album is refused: it doesn't give the app enough access.
 
@@ -186,8 +195,8 @@ Power Pockets has its own file name and its own folder (`switch/acnh_power_pocke
 | **B** | Close a menu, dialog or number editor |
 | **+** | Review pending changes, then Apply / Discard / Quit |
 | **−** | Discard all pending changes |
-| **X** | In *Catalog*: search, from any page or row |
-| **ZL, ZR** | In *Catalog*: the type filter (All, Furniture, Walls/floors/rugs, Clothing, Other). Nothing elsewhere, on purpose |
+| **X** | In *Catalog*: search, from any page or row. In *Pockets*, while viewing another resident: edit their pockets (the app restarts on them) |
+| **ZL, ZR** | In *Pockets*: another resident of the island (read-only until you press **X**). In *Catalog*: the type filter (All, Furniture, Walls/floors/rugs, Clothing, Other). Nothing elsewhere, on purpose |
 
 ### Panels
 
@@ -220,6 +229,8 @@ Power Pockets has its own file name and its own folder (`switch/acnh_power_pocke
 
 **Before any restore**, the backup is checked on a decrypted copy: sizes and value checksums must match, and it may only differ from the current save where this app writes (pockets and pocket upgrade slots, the four values, eight repair fields). Otherwise the restore is refused. A backup that is incomplete, damaged, or older than the game's last save is never offered.
 
+**Each resident has their own backups.** When you edit another resident, the backups above go to `Villager1/` (and so on) next to the first resident's files, so a restore only ever puts back the resident you are editing.
+
 **The app's backups are not full backups.** They hold `personal.dat` and `main.dat` only, without the key files. They can't be restored with another tool, and they stop being usable as soon as the game saves again.
 
 **What this does *not* protect you from:** a game version with a different save layout (the app goes read-only when file sizes are unexpected, but that check is not exhaustive), power loss at the wrong moment, or SD card failure. That is why the JKSV/Checkpoint backup at the top of this page matters.
@@ -228,7 +239,7 @@ Power Pockets has its own file name and its own folder (`switch/acnh_power_pocke
 
 - **One island tested so far.** The game protects each region of the save with a hash and refuses the whole save when one is stale. Power Pockets recomputes all 21 before writing (upstream's unreleased source, which this fork started from, had stopped doing it). Saves written this way were accepted by the game on ACNH 3.0.3, but on one console only. System › Info shows how many hashes match.
 - **Slow start on a save with a stale hash.** If a save was written without its hashes (by an earlier build of this app, for instance), the inherited engine rescans the files at launch. The "Reading the save…" screen can then stay up for tens of seconds, or minutes (estimates, not measured on a console). It is not frozen: wait, then run the Save Doctor.
-- **Only the primary resident** (`Villager0`).
+- **Editing another resident restarts the app.** The save is read once, at launch, for one resident: switching with **X** starts the app again on them. Viewing (**ZL / ZR**) needs no restart. The house loan is only shown for the island's first resident.
 - **Save versions 3.0.x only**; anything else is read-only.
 - **Turnips panel: not yet checked against the game.** The prices and the pattern are read where NHSE documents them for 3.0.x. The date of the last save, used to tell this week from a past one, is read where the Turnips homebrew reads it. Compare with Daisy Mae and Nook's Cranny the first time.
 - Item names are English, from `items.txt`. About 6 % of the named items have no picture rule yet and show a "?".
@@ -248,10 +259,12 @@ All in `sdmc:/switch/acnh_power_pockets/`.
 | `session_personal.dat`, `session_main.dat` | the app | Pre-edit backup: save as the game last wrote it, before this app's first write |
 | `session_mark.txt` | the app | Tells the app whether the pre-edit backup still matches the console (don't edit) |
 | `damaged_*.dat` | Save Doctor | Copy taken before a repair |
+| `Villager1/` … `Villager7/` | the app | The same backups (`backup_*`, `session_*`, `damaged_*`, `layout_*`) for another resident you edited. The files above are the first resident's |
 | `l_0.dat` … `l_4.dat` | the app | Loadouts: 160 bytes for 20 slots (the upstream format), 320 bytes for 30 or 40 slots |
 | `layout_*.dat` | the app | Cache of the save's region layout |
 | `lists/` | the app, or you | Lists from catalogue.ac: one `.json` file per list received (sending a list again replaces it), and the exports (`.json`) or share links (`.txt`) you copy there yourself. Delete them from *Your lists* or by hand |
 | `update/` | the app | A downloaded update, and the previous version after an update (`previous.nro`) |
+| `dev_channel.txt` | the app | Developer builds only: tells the app to look for test builds. Delete it to go back to releases |
 
 `user_favorites.txt` format:
 ```text
@@ -325,7 +338,7 @@ The documents in `docs/` are written in French.
 
 ## Where it comes from
 
-Power Pockets starts from [ACNH-Save-Editor](https://github.com/cbreezy210/ACNH-Save-Editor) v1.4.1 (commit `731c228`) by cbreezy210, a native Switch save editor for Animal Crossing. Everything that reads, decrypts, encrypts and writes the save is upstream code. One thing was changed in it: the SD folder in the paths of its own files (`backup_*.dat`, `damaged_*.dat`, `layout_*.dat`), so that Power Pockets and upstream never share a file. A script checks on every push that this is the only difference, down to the byte.
+Power Pockets starts from [ACNH-Save-Editor](https://github.com/cbreezy210/ACNH-Save-Editor) v1.4.1 (commit `731c228`) by cbreezy210, a native Switch save editor for Animal Crossing. Everything that reads, decrypts, encrypts and writes the save is upstream code. Two things were changed in it, both in file paths: the SD folder of its own files (`backup_*.dat`, `damaged_*.dat`, `layout_*.dat`), so that Power Pockets and upstream never share a file; and, from version 1.5.0, the resident whose `personal.dat` it reads and writes (`Villager0` upstream), with that resident's backups in a folder of their own. The resident is chosen once, at launch, before the save is read. A script checks on every push that these are the only differences, down to the byte.
 
 One step was added around the engine, not inside it: just before each write, Power Pockets recomputes the save's integrity hashes in memory. The engine then writes those bytes as they are.
 
