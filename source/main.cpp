@@ -918,6 +918,9 @@ int main(int argc, char** argv) {
 #define APP_COMMIT_STR "dev"
 #endif
     hooks.commit = APP_COMMIT_STR;
+#ifdef APP_LABEL_STR
+    hooks.label = APP_LABEL_STR;                                  // test builds: "test-6", shown in About
+#endif
     pp::UpdateService updater(updDir, hooks.version, hooks.commit, selfPath == updPaths.nro());
     hooks.fromStore = pp::installedByStore(updFs, "sdmc:/");    // the store updates it: no updater at all
     hooks.updater = hooks.fromStore ? nullptr : &updater;
@@ -1029,7 +1032,8 @@ int main(int argc, char** argv) {
     };
 
     // --- Power Pockets: the Developer screen (code in About). Read-only diagnostics. ---
-    std::function<std::string()> frameMsLine;                      // set with the main loop below
+    std::function<std::string()> frameMsLine, inputLine;           // set with the main loop below
+    bool inputHistory = false;
     auto devRows = [&](std::vector<std::pair<std::string, std::string>>& rows, bool detail) {
         rows.push_back({ "Build", hooks.version + " \xC2\xB7 commit " + hooks.commit + " \xC2\xB7 built " + __DATE__ });
         std::string ch = hooks.fromStore ? "Homebrew App Store (no updates from the app)"
@@ -1045,6 +1049,7 @@ int main(int argc, char** argv) {
         rows.push_back({ "Hashes", h });
         rows.push_back({ "Network", hooks.fromStore ? std::string("-") : updater.online() ? std::string("connected") : std::string("not connected") });
         rows.push_back({ "Frame", frameMsLine ? frameMsLine() : std::string("-") });
+        rows.push_back({ "Input", inputLine ? inputLine() : std::string("-") });
         if (detail) {
             std::string r = residentsDetail;
             size_t at = 0;
@@ -1052,13 +1057,6 @@ int main(int argc, char** argv) {
         }
     };
     hooks.devInfo = [&](std::vector<std::pair<std::string, std::string>>& rows) { devRows(rows, false); };
-    hooks.writeKeys = [&](const std::vector<uint64_t>& keys) {     // temporary diagnostic of the code in About
-        FILE* f = fopen((sdDir + "about_keys.txt").c_str(), "ab");
-        if (!f) return;
-        for (uint64_t k : keys) fprintf(f, "%llx ", (unsigned long long)k);
-        fprintf(f, "\n");
-        fclose(f);
-    };
     hooks.devReport = [&]() -> bool {
         std::vector<std::pair<std::string, std::string>> rows;
         devRows(rows, true);
@@ -1080,7 +1078,7 @@ int main(int argc, char** argv) {
         std::mutex m;
         pp::PadHistory no1, handheld;
         std::vector<uint64_t> queue;
-        std::string seen[2];                                       // temporary diagnostic, per controller id
+        std::string seen[2];                                       // per controller id, for the Developer screen
         std::atomic<bool> stop { false };
         Thread thread;
         bool threaded = false;
@@ -1126,6 +1124,10 @@ int main(int argc, char** argv) {
     } padPoller;
     padPoller.start();
     uint32_t frameMsMax = 0, frameMsSum = 0, frameCount = 0;     // the Developer screen shows them
+    inputLine = [&]() {
+        return std::string(inputHistory ? "sample history" : "latest state only") + (padPoller.threaded ? ", read every 4 ms" : "") +
+               " \xC2\xB7 " + padPoller.seen[0] + " " + padPoller.seen[1];
+    };
     frameMsLine = [&]() {
         char b[64];
         snprintf(b, sizeof b, "%u ms on average, %u ms at most (last %u frames)", frameCount ? frameMsSum / frameCount : 0, frameMsMax, frameCount);
@@ -1140,10 +1142,7 @@ int main(int argc, char** argv) {
         std::vector<uint64_t> presses;
         u64 held = 0;
         const bool history = padPoller.take(presses, held);
-        hooks.inputInfo = [&, history]() {
-            char b[48]; snprintf(b, sizeof b, " %u/%u ms ", frameCount ? frameMsSum / frameCount : 0, frameMsMax);
-            return std::string(APP_COMMIT_STR) + (history ? " hist" : " old") + (padPoller.threaded ? "+thr" : "") + b + padPoller.seen[0] + " " + padPoller.seen[1];
-        };
+        inputHistory = history;
         if (!history) {                                           // no history to read: the latest state, as before
             presses.clear();
             if (const u64 k = padGetButtonsDown(&pad)) presses.push_back(k);

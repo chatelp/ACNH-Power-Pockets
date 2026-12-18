@@ -93,11 +93,10 @@ struct EngineHooks {
     Updater* updater = nullptr;           // optional: System > About > Check for updates
     bool fromStore = false;               // installed by the Homebrew App Store: About says to update it there
     std::string commit;                   // the commit this build comes from ("dev" for a local build)
+    std::string label;                    // test builds only: "test-6", shown next to the version
     // ---- Developer screen (code in About): read-only diagnostics ----
     std::function<void(std::vector<std::pair<std::string, std::string>>&)> devInfo;
     std::function<bool()> devReport;      // writes the same lines to dev_report.txt on the SD card
-    std::function<void(const std::vector<uint64_t>&)> writeKeys;   // temporary: raw keys seen in About -> about_keys.txt
-    std::function<std::string()> inputInfo;   // temporary: how the controllers are read (About's diagnostic line)
     // ---- Other residents of the island: shown read-only, nothing of theirs is ever written ----
     struct Resident { int dir; std::string name; };        // dir: N of the save's VillagerN folder
     std::vector<Resident> residents;      // every resident found, Villager0 first; fewer than 2: no choice

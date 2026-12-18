@@ -44,6 +44,10 @@ CXXFLAGS += -I$(DEVKITPRO)/portlibs/switch/include -DAPP_VERSION_STR=\"$(APP_VER
 # the test-build channel tells builds apart. "dev" for a local build.
 APP_COMMIT ?= dev
 CXXFLAGS += -DAPP_COMMIT_STR=\"$(APP_COMMIT)\"
+# Test builds only (make APP_LABEL=test-6): shown next to the version in About.
+ifneq ($(strip $(APP_LABEL)),)
+CXXFLAGS += -DAPP_LABEL_STR=\"$(APP_LABEL)\"
+endif
 LDFLAGS += -L$(DEVKITPRO)/portlibs/switch/lib
 # Test builds only: make UPDATE_REPO=owner/name APP_VERSION=1.0.0 looks for updates in another repository.
 ifneq ($(strip $(UPDATE_REPO)),)

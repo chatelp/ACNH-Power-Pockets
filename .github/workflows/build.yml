@@ -12,6 +12,9 @@ on:
       update_repo:
         description: "Repository to look for updates in, owner/name (empty: this one)"
         default: ""
+      build_label:
+        description: "Test builds: the label shown next to the version in About (test-6)"
+        default: ""
 
 jobs:
   host-checks:
@@ -74,10 +77,12 @@ jobs:
         env:
           TEST_VERSION: ${{ inputs.app_version }}
           TEST_REPO: ${{ inputs.update_repo }}
+          TEST_LABEL: ${{ inputs.build_label }}
         run: |
           set -- "APP_COMMIT=$(printf %s "$GITHUB_SHA" | cut -c1-7)"
           [ -z "$TEST_VERSION" ] || set -- "$@" "APP_VERSION=$TEST_VERSION"
           [ -z "$TEST_REPO" ] || set -- "$@" "UPDATE_REPO=$TEST_REPO"
+          [ -z "$TEST_LABEL" ] || set -- "$@" "APP_LABEL=$TEST_LABEL"
           make -j"$(nproc)" "$@"
       - name: Package (SD card layout)
         run: |
