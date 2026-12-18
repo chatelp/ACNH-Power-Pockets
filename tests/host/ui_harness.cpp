@@ -782,6 +782,18 @@ int main(int argc, char** argv) {
         press(ud, B); idle(ud);
         shot("about-testing");
         upd.test = false;
+        press(ud, B); idle(ud);                                           // close About
+        // The same code with the sticks, and with extra bits on each key: still opens it.
+        press(ud, A); idle(ud);                                           // the cursor is still on About
+        const uint64_t noisy[] = { HidNpadButton_StickLUp, HidNpadButton_Up | HidNpadButton_StickRUp, HidNpadButton_StickLDown, HidNpadButton_Down | HidNpadButton_ZL,
+                                   HidNpadButton_StickRLeft, HidNpadButton_Right | HidNpadButton_StickLRight, HidNpadButton_Left, HidNpadButton_StickLRight,
+                                   B | HidNpadButton_ZR, A };
+        reports = 0;
+        for (uint64_t k : noisy) press(ud, k);
+        idle(ud);
+        shot("developer-sticks");
+        press(ud, LEFT); press(ud, A); idle(ud);                           // Write report: only the Developer screen has it
+        CHECK(reports == 1);
         ud.shutdown();
     }
 

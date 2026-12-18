@@ -1048,6 +1048,13 @@ int main(int argc, char** argv) {
         }
     };
     hooks.devInfo = [&](std::vector<std::pair<std::string, std::string>>& rows) { devRows(rows, false); };
+    hooks.writeKeys = [&](const std::vector<uint64_t>& keys) {     // temporary diagnostic of the code in About
+        FILE* f = fopen((sdDir + "about_keys.txt").c_str(), "ab");
+        if (!f) return;
+        for (uint64_t k : keys) fprintf(f, "%llx ", (unsigned long long)k);
+        fprintf(f, "\n");
+        fclose(f);
+    };
     hooks.devReport = [&]() -> bool {
         std::vector<std::pair<std::string, std::string>> rows;
         devRows(rows, true);

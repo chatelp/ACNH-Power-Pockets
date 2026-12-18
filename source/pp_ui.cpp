@@ -149,6 +149,7 @@ struct Ui::Impl {
     int panel = P_POCKETS;
     int focus[P_COUNT] = { 0 };
     int konami = 0;                 // progress of the code typed in About (Developer screen)
+    std::vector<uint64_t> aboutKeys;   // the raw keys received in About (temporary diagnostic)
     Hand hand;
     bool backupTrusted = true, tainted = false, sessionWritten = false, quit = false, install = false;
     bool armed = false;                   // false until the buttons held at launch are released
@@ -1683,6 +1684,8 @@ struct Ui::Impl {
     // --------------------------- About and updates -------------------------
     void openAbout() {
         konami = 0;
+        if (!aboutKeys.empty() && e->writeKeys) e->writeKeys(aboutKeys);   // what the last About received (temporary)
+        aboutKeys.clear();
         Modal m; m.kind = Modal::DIALOG; m.about = true; m.title = S::AB_TITLE;
         if (e->updater) { DialogButton c; c.label = S::B_CHECK; c.run = [this]() { askUpdateCheck(); }; m.buttons.push_back(c); }
         DialogButton x; x.label = S::B_CLOSE; m.buttons.push_back(x);
@@ -1721,16 +1724,32 @@ struct Ui::Impl {
         const char* side = e->fromStore ? S::AB_STORE : (e->updater && e->updater->testChannel()) ? S::AB_TESTING : nullptr;
         if (side)                                                     // where Check for updates would be / what it checks
             text(fSmall, fit(fSmall, side, r.x + r.w - 24 - (x + 8)), C::textSecond, x + 8, r.y + r.h - 72 + (48 - fontH(fSmall)) / 2);
+        if (konami >= 4)                                              // the code is on its way: one dot per key
+            for (int i = 0; i < 10; i++) fillRound({ r.x + r.w - 24 - (10 - i) * 14, r.y + 20, 8, 8 }, 2, i < konami ? C::selectInk : C::woodMute);
     }
     // ------------------------ Developer screen (hidden) --------------------
     // ↑ ↑ ↓ ↓ ← → ← → B A in About. Returns true when the key was part of the code and must
     // not do anything else (only B right after the 8 arrows, and the final A).
+    // One key per press, whatever else the controller reports with it: the d-pad and both sticks
+    // count as arrows.
+    static uint64_t konamiKeyOf(uint64_t down) {
+        if (down & HidNpadButton_AnyUp) return HidNpadButton_Up;
+        if (down & HidNpadButton_AnyDown) return HidNpadButton_Down;
+        if (down & HidNpadButton_AnyLeft) return HidNpadButton_Left;
+        if (down & HidNpadButton_AnyRight) return HidNpadButton_Right;
+        if (down & HidNpadButton_B) return HidNpadButton_B;
+        if (down & HidNpadButton_A) return HidNpadButton_A;
+        return 0;
+    }
     bool konamiKey(uint64_t down) {
         static const uint64_t SEQ[10] = { HidNpadButton_Up, HidNpadButton_Up, HidNpadButton_Down, HidNpadButton_Down, HidNpadButton_Left,
                                           HidNpadButton_Right, HidNpadButton_Left, HidNpadButton_Right, HidNpadButton_B, HidNpadButton_A };
-        const uint64_t key = down & (HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_Left | HidNpadButton_Right | HidNpadButton_B | HidNpadButton_A);
+        if (down) { aboutKeys.push_back(down); if (aboutKeys.size() > 24) aboutKeys.erase(aboutKeys.begin()); }
+        const uint64_t key = konamiKeyOf(down);
         if (!key) return false;
+        const int before = konami;
         if (key == SEQ[konami]) konami++; else konami = key == SEQ[0] ? 1 : 0;
+        if (konami != before) dirty = true;                          // the progress dots
         if (konami == 9) return true;
         if (konami == 10) { konami = 0; openDev(); return true; }
         return false;
