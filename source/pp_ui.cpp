@@ -18,6 +18,7 @@
 #include <cstring>
 #include <cstdarg>
 #include <algorithm>
+#include <deque>
 #include <cstdlib>
 
 namespace pp {
@@ -148,6 +149,7 @@ struct Ui::Impl {
     Base base {};
     int panel = P_POCKETS;
     int focus[P_COUNT] = { 0 };
+    std::deque<uint64_t> pressQueue;   // presses not handled yet (a blocking step started before them)
     int konami = 0;                 // progress of the code typed in About (Developer screen)
     std::vector<uint64_t> aboutKeys;   // the raw keys received in About (temporary diagnostic)
     Hand hand;
@@ -2557,8 +2559,11 @@ struct Ui::Impl {
             }
         }
     }
-    void input(uint64_t down, uint64_t held) {
-        uint64_t nav = navMask(down, held);
+    // repeatTick: the first call of a frame also counts held directions towards auto-repeat;
+    // the other presses of the same frame only move once each.
+    void input(uint64_t down, uint64_t held, bool repeatTick = true) {
+        uint64_t nav = repeatTick ? navMask(down, held)
+                                  : down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown | HidNpadButton_AnyLeft | HidNpadButton_AnyRight);
         if (!ready()) { if (down & (HidNpadButton_A | HidNpadButton_Plus)) quit = true; return; }
         if (!modals.empty()) { modalInput(down, held, nav); return; }
         // L / R wrap around: R on the last panel goes back to the first, and L the other way.
@@ -2681,14 +2686,22 @@ void Ui::start(EngineHooks& e) {
 }
 
 bool Ui::frame(uint64_t down, uint64_t held) {
+    std::vector<uint64_t> presses;
+    if (down) presses.push_back(down);
+    return frame(presses, held);
+}
+
+bool Ui::frame(const std::vector<uint64_t>& pressesIn, uint64_t held) {
     Impl& d = *d_;
+    std::vector<uint64_t> presses = pressesIn;
     // A button still held from the Homebrew Menu counts as "just pressed" on the first
     // frame: ignore the action buttons until they have all been released once.
     static const uint64_t ACTION_BUTTONS = HidNpadButton_A | HidNpadButton_B | HidNpadButton_X | HidNpadButton_Y |
                                            HidNpadButton_L | HidNpadButton_R | HidNpadButton_Plus | HidNpadButton_Minus;
     if (!d.armed) {
-        if (held & ACTION_BUTTONS) down &= ~ACTION_BUTTONS; else d.armed = true;
+        if (held & ACTION_BUTTONS) { for (uint64_t& p : presses) p &= ~ACTION_BUTTONS; } else d.armed = true;
     }
+    for (uint64_t p : presses) if (p) d.pressQueue.push_back(p);
     if (d.pendingOp) {
         // The "Writing..." screen was presented on the previous frame; now run the blocking call.
         if (d.waitFrames++ >= 1) {
@@ -2699,7 +2712,16 @@ bool Ui::frame(uint64_t down, uint64_t held) {
             d.dirty = true;
         }
     } else {
-        d.input(down, held);
+        // Each press on its own, in order. A press that starts a blocking step (the "Writing..."
+        // screen) leaves the next ones for after it.
+        if (d.pressQueue.empty()) d.input(0, held);
+        bool first = true;
+        while (!d.pressQueue.empty() && !d.pendingOp && !d.quit) {
+            const uint64_t p = d.pressQueue.front();
+            d.pressQueue.pop_front();
+            d.input(p, held, first);
+            first = false;
+        }
         d.pollUpdate();
         d.pollReceive();
     }

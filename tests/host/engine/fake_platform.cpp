@@ -26,9 +26,13 @@ std::deque<Step> script;
 std::deque<std::string> keyboardReplies;
 
 static uint32_t g_ticks = 1000;
+// The controller's sample history, newest last, as the HID service keeps it (17 at most).
+static std::vector<HidNpadCommonState> g_hid;
+static u64 g_hidSeq = 100;
 static std::vector<std::pair<SDL_Texture*, std::string>> g_live;   // textures on screen, in draw order
 
 void press(uint64_t b, int times) { for (int i = 0; i < times; i++) { script.push_back({ b, nullptr }); script.push_back({ 0, nullptr }); } }
+void burst(const std::vector<uint64_t>& states) { Step s { states.empty() ? 0 : states.back(), nullptr, states }; script.push_back(s); }
 void idle(int frames) { for (int i = 0; i < frames; i++) script.push_back({ 0, nullptr }); }
 void hold(uint64_t b, int frames) { for (int i = 0; i < frames; i++) script.push_back({ b, nullptr }); script.push_back({ 0, nullptr }); }
 void probe(std::function<void()> fn) { script.push_back({ 0, fn }); }
@@ -79,6 +83,7 @@ static bool exists(const std::string& p) { struct stat st; return stat(p.c_str()
 void reset() {
     faults = Faults(); counters = Counters(); net = Net();
     script.clear(); keyboardReplies.clear();
+    g_hid.clear();
     g_files.clear(); g_journal.clear(); g_live.clear();
     g_ticks = 1000;
     setFileSizeLimit(-1);
@@ -238,15 +243,33 @@ void consoleExit(PrintConsole*) {}
 
 void padConfigureInput(u32, u32) {}
 void padInitializeDefault(PadState* pad) { pad->buttons_cur = pad->buttons_old = 0; }
+static void hidSample(u64 buttons) {
+    HidNpadCommonState s; memset(&s, 0, sizeof s);
+    s.sampling_number = ++g_hidSeq; s.buttons = buttons; s.attributes = HidNpadAttribute_IsConnected;
+    g_hid.push_back(s);
+    if (g_hid.size() > 17) g_hid.erase(g_hid.begin());
+}
 void padUpdate(PadState* pad) {
     pad->buttons_old = pad->buttons_cur;
     g_ticks += 16;
     counters.frames++;
-    if (script.empty()) { pad->buttons_cur = 0; return; }
+    if (script.empty()) { pad->buttons_cur = 0; hidSample(0); return; }
     Step s = script.front(); script.pop_front();
     if (s.probe) s.probe();
+    if (s.samples.empty()) hidSample(s.held); else for (u64 b : s.samples) hidSample(b);
     pad->buttons_cur = s.held;
 }
+u32 hidGetNpadStyleSet(HidNpadIdType id) { return id == HidNpadIdType_No1 ? HidNpadStyleTag_NpadFullKey : 0; }
+size_t hidGetNpadStatesFullKey(HidNpadIdType id, HidNpadFullKeyState* states, size_t count) {
+    if (id != HidNpadIdType_No1) return 0;
+    size_t n = std::min(count, g_hid.size());
+    for (size_t i = 0; i < n; i++) states[i] = g_hid[g_hid.size() - 1 - i];      // newest first
+    return n;
+}
+size_t hidGetNpadStatesHandheld(HidNpadIdType, HidNpadHandheldState*, size_t) { return 0; }
+size_t hidGetNpadStatesJoyDual(HidNpadIdType, HidNpadJoyDualState*, size_t) { return 0; }
+size_t hidGetNpadStatesJoyLeft(HidNpadIdType, HidNpadJoyLeftState*, size_t) { return 0; }
+size_t hidGetNpadStatesJoyRight(HidNpadIdType, HidNpadJoyRightState*, size_t) { return 0; }
 u64 padGetButtonsDown(const PadState* pad) { return pad->buttons_cur & ~pad->buttons_old; }
 u64 padGetButtons(const PadState* pad) { return pad->buttons_cur; }
 

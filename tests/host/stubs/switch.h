@@ -60,6 +60,25 @@ void padUpdate(PadState* pad);
 u64  padGetButtonsDown(const PadState* pad);
 u64  padGetButtons(const PadState* pad);
 
+// HID sample history (what padUpdate reads only the latest of).
+typedef enum { HidNpadIdType_No1 = 0, HidNpadIdType_Handheld = 0x20 } HidNpadIdType;
+enum { HidNpadStyleTag_NpadFullKey = 1, HidNpadStyleTag_NpadHandheld = 2, HidNpadStyleTag_NpadJoyDual = 4,
+       HidNpadStyleTag_NpadJoyLeft = 8, HidNpadStyleTag_NpadJoyRight = 16 };
+enum { HidNpadAttribute_IsConnected = 1 };
+typedef struct { s32 x, y; } HidAnalogStickState;
+typedef struct { u64 sampling_number; u64 buttons; HidAnalogStickState analog_stick_l, analog_stick_r; u32 attributes; u32 reserved; } HidNpadCommonState;
+typedef HidNpadCommonState HidNpadFullKeyState;
+typedef HidNpadCommonState HidNpadHandheldState;
+typedef HidNpadCommonState HidNpadJoyDualState;
+typedef HidNpadCommonState HidNpadJoyLeftState;
+typedef HidNpadCommonState HidNpadJoyRightState;
+u32    hidGetNpadStyleSet(HidNpadIdType id);
+size_t hidGetNpadStatesFullKey(HidNpadIdType id, HidNpadFullKeyState* states, size_t count);
+size_t hidGetNpadStatesHandheld(HidNpadIdType id, HidNpadHandheldState* states, size_t count);
+size_t hidGetNpadStatesJoyDual(HidNpadIdType id, HidNpadJoyDualState* states, size_t count);
+size_t hidGetNpadStatesJoyLeft(HidNpadIdType id, HidNpadJoyLeftState* states, size_t count);
+size_t hidGetNpadStatesJoyRight(HidNpadIdType id, HidNpadJoyRightState* states, size_t count);
+
 typedef enum { TimeType_UserSystemClock = 0, TimeType_NetworkSystemClock = 1, TimeType_LocalSystemClock = 2, TimeType_Default = TimeType_UserSystemClock } TimeType;
 typedef struct { u16 year; u8 month; u8 day; u8 hour; u8 minute; u8 second; u8 pad; } TimeCalendarTime;
 typedef struct { u32 wday; u32 yday; char timezoneName[8]; u32 DST; s32 offset; } TimeCalendarAdditionalInfo;

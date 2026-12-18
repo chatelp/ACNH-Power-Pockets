@@ -138,6 +138,9 @@ public:
     bool installRequested() const;
     // One frame: input, logic, render. Returns false when the app must quit.
     bool frame(uint64_t down, uint64_t held);
+    // The same with every press since the last frame, oldest first (several presses of one
+    // button between two frames each count). Drawn once, after all of them.
+    bool frame(const std::vector<uint64_t>& presses, uint64_t held);
 
     struct Impl;
 private:

@@ -781,6 +781,32 @@ static void testPlayerName() {
     CHECK(playerName(nullptr, 0).empty());
 }
 
+static void testPadHistory() {
+    printf("controller history (every press)\n");
+    const uint64_t Y = 1u << 3, A = 1u << 0, UP = 1u << 13, DOWN = 1u << 15;
+    std::vector<uint64_t> p;
+    PadHistory h;
+    h.feed({}, p); CHECK(!h.started() && p.empty());
+    h.feed({ { 10, Y } }, p); CHECK(h.started() && p.empty() && h.held() == Y);           // first look: held, not a press
+    h.feed({ { 11, 0 }, { 12, Y }, { 13, 0 }, { 14, Y }, { 15, 0 } }, p);                  // two quick presses in one frame
+    CHECK(p.size() == 2 && p[0] == Y && p[1] == Y && h.held() == 0);
+    p.clear();
+    h.feed({ { 19, 0 }, { 18, UP }, { 17, 0 }, { 16, UP } }, p);                          // newest first, as the system may give them
+    CHECK(p.size() == 2 && p[0] == UP && p[1] == UP);
+    p.clear();
+    h.feed({ { 17, 0 }, { 18, UP }, { 19, 0 } }, p); CHECK(p.empty());                    // already seen
+    h.feed({ { 19, 0 }, { 20, UP | DOWN }, { 21, UP | DOWN | A } }, p);                     // chords, and a button added while held
+    CHECK(p.size() == 2 && p[0] == (UP | DOWN) && p[1] == A && h.held() == (UP | DOWN | A));
+    p.clear();
+    h.feed({ { 3, A } }, p); CHECK(p.empty() && h.held() == A);                             // numbers went back: starts over
+    h.feed({ { 4, 0 }, { 5, A } }, p); CHECK(p.size() == 1 && p[0] == A);
+    p.clear();
+    std::vector<PadSample> many;                                                             // ten Y in one long frame
+    uint64_t s = 5;
+    for (int i = 0; i < 10; i++) { many.push_back({ ++s, 0 }); many.push_back({ ++s, Y }); }
+    h.feed(many, p); CHECK(p.size() == 10);
+}
+
 int main() {
     char tmpl[] = "/tmp/pp_test_XXXXXX";
     const char* t = getenv("PP_TMP");
@@ -806,6 +832,7 @@ int main() {
     testFuzzParsers();
     testCollections();
     testPlayerName();
+    testPadHistory();
 
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

@@ -1027,6 +1027,7 @@ int main(int argc, char** argv) {
     };
 
     // --- Power Pockets: the Developer screen (code in About). Read-only diagnostics. ---
+    std::function<std::string()> frameMsLine;                      // set with the main loop below
     auto devRows = [&](std::vector<std::pair<std::string, std::string>>& rows, bool detail) {
         rows.push_back({ "Build", hooks.version + " \xC2\xB7 commit " + hooks.commit + " \xC2\xB7 built " + __DATE__ });
         std::string ch = hooks.fromStore ? "Homebrew App Store (no updates from the app)"
@@ -1041,6 +1042,7 @@ int main(int argc, char** argv) {
         char h[96]; snprintf(h, sizeof h, "personal %d/%d \xC2\xB7 main %d/%d (resident 0, on the console)", d.pRegOk, d.pRegCount, d.mRegOk, d.mRegCount);
         rows.push_back({ "Hashes", h });
         rows.push_back({ "Network", hooks.fromStore ? std::string("-") : updater.online() ? std::string("connected") : std::string("not connected") });
+        rows.push_back({ "Frame", frameMsLine ? frameMsLine() : std::string("-") });
         if (detail) {
             std::string r = residentsDetail;
             size_t at = 0;
@@ -1066,12 +1068,49 @@ int main(int argc, char** argv) {
         return fclose(f) == 0 && ok;
     };
 
+    // --- Power Pockets: every press, from each controller's sample history. Reading only the
+    // latest state once a frame (padGetButtonsDown) misses a release and press that both fall
+    // between two frames: two quick presses of Y counted as one.
+    pp::PadHistory padNo1, padHandheld;
+    auto readPad = [](HidNpadIdType id, pp::PadHistory& h, std::vector<uint64_t>& presses) {
+        HidNpadCommonState st[17];
+        size_t n = 0;
+        const u32 style = hidGetNpadStyleSet(id);
+        if (style & HidNpadStyleTag_NpadFullKey) n = hidGetNpadStatesFullKey(id, st, 17);
+        else if (style & HidNpadStyleTag_NpadHandheld) n = hidGetNpadStatesHandheld(id, st, 17);
+        else if (style & HidNpadStyleTag_NpadJoyDual) n = hidGetNpadStatesJoyDual(id, st, 17);
+        else if (style & HidNpadStyleTag_NpadJoyLeft) n = hidGetNpadStatesJoyLeft(id, st, 17);
+        else if (style & HidNpadStyleTag_NpadJoyRight) n = hidGetNpadStatesJoyRight(id, st, 17);
+        std::vector<pp::PadSample> samples;
+        for (size_t i = 0; i < n && i < 17; i++)
+            if (st[i].attributes & HidNpadAttribute_IsConnected) samples.push_back({ st[i].sampling_number, st[i].buttons });
+        h.feed(samples, presses);
+    };
+    uint32_t frameMsMax = 0, frameMsSum = 0, frameCount = 0;     // the Developer screen shows them
+    frameMsLine = [&]() {
+        char b[64];
+        snprintf(b, sizeof b, "%u ms on average, %u ms at most (last %u frames)", frameCount ? frameMsSum / frameCount : 0, frameMsMax, frameCount);
+        return std::string(b);
+    };
+
     ui.start(hooks);
     hooks.startupNote.clear();                                    // shown once, not again when coming back to Villager0
     while (appletMainLoop()) {
         padUpdate(&pad);
-        u64 k = padGetButtonsDown(&pad); u64 held = padGetButtons(&pad);
-        if (!ui.frame(k, held)) break;
+        std::vector<uint64_t> presses;
+        readPad(HidNpadIdType_No1, padNo1, presses);
+        readPad(HidNpadIdType_Handheld, padHandheld, presses);
+        u64 held = padNo1.held() | padHandheld.held();
+        if (!padNo1.started() && !padHandheld.started()) {          // no history to read: the latest state, as before
+            presses.clear();
+            if (const u64 k = padGetButtonsDown(&pad)) presses.push_back(k);
+            held = padGetButtons(&pad);
+        }
+        const uint32_t t0 = SDL_GetTicks();
+        if (!ui.frame(presses, held)) break;
+        const uint32_t ms = SDL_GetTicks() - t0;
+        if (frameCount >= 600) { frameMsSum = 0; frameMsMax = 0; frameCount = 0; }
+        frameMsSum += ms; frameCount++; if (ms > frameMsMax) frameMsMax = ms;
         if (wantResident >= 0) { const int dir = wantResident; wantResident = -1; showResident(dir); }
     }
 

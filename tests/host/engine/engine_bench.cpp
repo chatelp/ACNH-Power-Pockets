@@ -991,6 +991,29 @@ static void scnUpdate(const Save& s0) {
     g_arg0 = "app";
 }
 
+// Presses that fall between two frames (the console reads its controllers once a frame):
+// each one counts, from the controller's sample history.
+static void scnFastPresses(const Save& s0) {
+    g_scn = "fast_presses";
+    World w = makeWorld(g_scn, s0);
+    launch(w, "three Y in one frame, a doubled code", [&]() {
+        static Model m; m = s0.model;
+        idle(2);
+        placeTicket(m, 5);                                                   // slot 5, holding the ticket
+        burst({ Y, 0, Y, 0, Y, 0 }); idle(2);                                // three presses before the next frame
+        for (int s = 6; s <= 8; s++) rec(m.pockets, s, ID_NMT, 0, 0, pp::qtyToRaw(1), 0);
+        SEE("4 changed");
+        applyFromPanel(); SEE("Changes applied");
+        probe([&, mo = m]() { Bytes eP = s0.pPlain, eM = s0.mPlain; expectApply(eP, eM, mo); CHECK_SAME(nandPlainP(s0), eP); });
+        panel(P_POCKETS, P_SYSTEM); systemRow(ROW_ABOUT); SEE("cbreezy210");
+        burst({ UP, 0, UP, 0 }); burst({ DOWN, 0, DOWN, 0 });              // each double press inside one frame
+        press(LEFT); press(RIGHT); press(LEFT); press(RIGHT); press(B); press(A); idle(2);
+        SEE("Developer"); SEE("Frame");
+        press(B); idle(2); press(B); idle(2);
+        panel(P_SYSTEM, P_POCKETS); quitFromPanel(); },
+        [&]() {});
+}
+
 // The Developer screen (code in About) and the test-build channel.
 static void putTestRelease(int n, const char* commit, const Bytes& zip) {
     const std::string tag = "test-" + std::to_string(n), name = "ACNH-Power-Pockets-" + tag + ".zip", repo = pp::TEST_REPO;
@@ -1412,6 +1435,7 @@ int main(int argc, char** argv) {
         { "update", scnUpdate },
         { "update_store", scnUpdateStore },
         { "developer", scnDeveloper },
+        { "fast_presses", scnFastPresses },
         { "other_residents", scnResidents },
         { "catalogue_lists", scnLists },
         { "bag_slots", scnBag },

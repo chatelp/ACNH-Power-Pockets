@@ -81,6 +81,24 @@ static const uint32_t PLAYER_NAME_OFF_30 = 0xC268;
 static const int PLAYER_NAME_CHARS = 10;
 std::string playerName(const uint8_t* personal, size_t size);
 
+// Every button press, in order, from a controller's sample history. The console keeps the
+// last samples of each controller, numbered; reading only the latest state once a frame
+// misses a release and press that both happen between two frames (two quick presses of Y,
+// or the two "up" of a code). Feed it the samples read this frame, in any order.
+struct PadSample { uint64_t seq; uint64_t buttons; };
+class PadHistory {
+public:
+    // Appends to `presses` the buttons newly down in each sample newer than the last one seen,
+    // oldest first. The first call only takes the current state. A controller whose numbers
+    // went back (reconnected) starts over the same way.
+    void feed(std::vector<PadSample> samples, std::vector<uint64_t>& presses);
+    uint64_t held() const { return buttons_; }
+    bool started() const { return started_; }
+private:
+    bool started_ = false;
+    uint64_t seq_ = 0, buttons_ = 0;
+};
+
 struct Pockets {
     uint8_t* main = nullptr;           // slots 1..20
     uint8_t* bag = nullptr;            // slots 21..40 (nullptr when count is 20)

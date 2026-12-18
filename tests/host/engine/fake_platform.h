@@ -67,11 +67,14 @@ extern Counters counters;
 // ---- scripted controller ----
 // Each step is one main-loop iteration: `probe` runs first (it sees the screen
 // and the files as the previous frame left them), then `held` becomes the pad state.
-struct Step { uint64_t held; std::function<void()> probe; };
+struct Step { uint64_t held; std::function<void()> probe; std::vector<uint64_t> samples; };
 extern std::deque<Step> script;
 extern std::deque<std::string> keyboardReplies;      // empty queue = keyboard cancelled
 void press(uint64_t button, int times = 1);          // 1 frame down, 1 frame up
 void idle(int frames = 3);
+// One frame in which the controller went through these states (several samples between
+// two frames, as when a button is pressed twice quickly). Ends released unless the last isn't 0.
+void burst(const std::vector<uint64_t>& states);
 void hold(uint64_t button, int frames);
 void probe(std::function<void()> fn);
 

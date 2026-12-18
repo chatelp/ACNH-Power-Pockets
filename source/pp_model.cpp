@@ -32,6 +32,23 @@ bool validSlot(int slot) { return slot >= 1 && slot <= SLOT_COUNT; }
 bool validPlaceId(uint16_t id) { return id <= ID_MAX_VALID; }
 int slotsFromBagCount(uint32_t n) { return n == 0 ? 20 : n == 10 ? 30 : n == 20 ? 40 : 20; }
 
+void PadHistory::feed(std::vector<PadSample> samples, std::vector<uint64_t>& presses) {
+    if (samples.empty()) return;
+    std::sort(samples.begin(), samples.end(), [](const PadSample& a, const PadSample& b) { return a.seq < b.seq; });
+    if (started_ && samples.back().seq < seq_) started_ = false;          // numbers went back: a new controller
+    if (!started_) {                                                      // first look: the state now, no presses
+        buttons_ = samples.back().buttons; seq_ = samples.back().seq; started_ = true;
+        return;
+    }
+    for (const PadSample& s : samples) {
+        if (s.seq <= seq_) continue;                                      // seen last frame
+        const uint64_t pressed = s.buttons & ~buttons_;
+        if (pressed) presses.push_back(pressed);
+        buttons_ = s.buttons;
+        seq_ = s.seq;
+    }
+}
+
 std::string playerName(const uint8_t* p, size_t size) {
     std::string out;
     if (!p || size < PLAYER_NAME_OFF_30 + PLAYER_NAME_CHARS * 2) return out;
