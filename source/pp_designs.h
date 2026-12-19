@@ -9,7 +9,9 @@
 //
 // Layout of save revision 3.0.x, from NHSE (MainSaveOffsets30.cs, DesignPattern.cs):
 //   main.dat + 0x1E3958 : 100 normal designs, 0x2A8 bytes each
-//   main.dat + 0x22A298 : the island flag (one normal design, a copy)
+//   main.dat + 0x1F42F8 : 100 PRO designs, 0x8A8 bytes each (never touched)
+//   main.dat + 0x22A498 : the island flag (one normal design, a copy), right after the PRO designs
+//                         (NHSE: PatternFlag = PatternsPRO + 100 * DesignPatternPRO.SIZE)
 //   main.dat + 0x97D390 : 100 "edited" bytes, one per normal design (NHSE writes 0)
 //   personal.dat + 0xC248 : the player's identity (island 24 bytes, player at +0x1C, 24 bytes)
 // Design block: 0x10 name (20 UTF-16LE chars), 0x38 island id + name, 0x54 player id + name,
@@ -31,7 +33,10 @@ static const int      DESIGN_SLOTS         = 100;
 static const int      DESIGN_FLAG          = DESIGN_SLOTS;   // target index of the island flag
 static const int      DESIGN_TARGETS       = DESIGN_SLOTS + 1;
 static const uint32_t DESIGNS_OFF_30       = 0x1E3958;   // main.dat
-static const uint32_t DESIGN_FLAG_OFF_30   = 0x22A298;   // main.dat
+static const uint32_t DESIGNS_PRO_OFF_30   = DESIGNS_OFF_30 + DESIGN_SLOTS * DESIGN_SIZE;            // 0x1F42F8
+static const uint32_t DESIGN_FLAG_OFF_30   = 0x22A498;   // main.dat
+static_assert(DESIGNS_PRO_OFF_30 == 0x1F42F8, "PRO designs follow the 100 normal ones");
+static_assert(DESIGN_FLAG_OFF_30 == DESIGNS_PRO_OFF_30 + DESIGN_SLOTS * DESIGN_PRO_SIZE, "the flag follows the 100 PRO designs");
 static const uint32_t DESIGN_EDITED_OFF_30 = 0x97D390;   // main.dat
 static const uint32_t PERSONAL_ID_OFF_30   = 0xC248;     // personal.dat
 static const int      DESIGN_W = 32, DESIGN_H = 32, DESIGN_COLORS = 15, DESIGN_CLEAR = 15;

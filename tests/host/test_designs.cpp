@@ -183,8 +183,21 @@ static void testFolder() {
     CHECK(system(cmd.c_str()) == 0);
 }
 
+// Save layout 3.0.x, written out from NHSE (MainSaveOffsets30: LandMyDesign, PatternsPRO,
+// PatternFlag): 100 normal designs, then 100 PRO designs, then the island flag. The flag at
+// 0x22A298 (0x200 too early) put the first bytes of the flag over the last PRO design and left
+// the flag's palette made of pixel bytes: the right shape, the wrong colours.
+static void testLayout() {
+    CHECK(DESIGNS_OFF_30 == 0x1E3958);
+    CHECK(DESIGNS_PRO_OFF_30 == 0x1E3958 + 100 * 0x2A8);
+    CHECK(DESIGN_FLAG_OFF_30 == 0x1F42F8 + 100 * 0x8A8 && DESIGN_FLAG_OFF_30 == 0x22A498);
+    const uint32_t proEnd = DESIGNS_PRO_OFF_30 + DESIGN_SLOTS * DESIGN_PRO_SIZE;
+    CHECK(DESIGNS_OFF_30 + DESIGN_SLOTS * DESIGN_SIZE <= DESIGNS_PRO_OFF_30);                  // My Designs: before the PRO ones
+    CHECK(DESIGN_FLAG_OFF_30 >= proEnd || DESIGN_FLAG_OFF_30 + DESIGN_SIZE <= DESIGNS_PRO_OFF_30);   // the flag: in none of them
+}
+
 int main() {
-    testRead(); testFiles(); testOwner(); testPending(); testFolder();
+    testLayout(); testRead(); testFiles(); testOwner(); testPending(); testFolder();
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

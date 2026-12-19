@@ -156,7 +156,9 @@ mcode = re.sub(r"//[^\n]*", "", cur)                              # main.cpp wit
 def const(name):
     m = re.search(r"\b" + name + r"\s*=\s*(0x[0-9A-Fa-f]+|\d+)", dh)
     return int(m.group(1), 0) if m else None
-offs = {"DESIGNS_OFF_30": 0x1E3958, "DESIGN_FLAG_OFF_30": 0x22A298, "DESIGN_EDITED_OFF_30": 0x97D390}
+PRO_START = 0x1E3958 + 100 * 0x2A8                            # NHSE: PatternsPRO, 100 x 0x8A8
+FLAG = PRO_START + 100 * 0x8A8                                 # NHSE: PatternFlag = 0x22A498
+offs = {"DESIGNS_OFF_30": 0x1E3958, "DESIGN_FLAG_OFF_30": FLAG, "DESIGN_EDITED_OFF_30": 0x97D390}
 sizes = {"DESIGNS_OFF_30": 100 * 0x2A8, "DESIGN_FLAG_OFF_30": 0x2A8, "DESIGN_EDITED_OFF_30": 100}
 hashed = [(0x1E34B0, 0x3D089C), (0x958F50, 0x057F3C)]          # HASH_M regions (offset of the hash, length)
 ok = const("DESIGN_SIZE") == 0x2A8 and const("DESIGN_SLOTS") == 100
@@ -166,11 +168,12 @@ for name, want in offs.items():
     ok &= any(h + 4 <= a and a + n <= h + 4 + ln for h, ln in hashed)
     ok &= count(mcode, r"mainData \+ pp::" + name + r"\b") == 1
 ok &= count(mcode, r"hooks\.designs\s*=") == 1
+ok &= FLAG == 0x22A498 and all(a + sizes[n] <= PRO_START or a >= PRO_START + 100 * 0x8A8 for n, a in offs.items())   # never in a PRO design
 ok &= all(("0x%X" % h) in cur or ("0x%06X" % h) in cur for h, _ in hashed)
 mains = re.findall(r"mainData\s*\+\s*([A-Za-z_:0-9]+)", mcode)
 ok &= sorted(set(m for m in mains if m.startswith("pp::"))) == sorted("pp::" + n for n in offs)
 failed |= not ok
-print(f"[{'OK ' if ok else 'FAIL'}] custom designs: 3 pointers into main.dat (0x1E3958, 0x22A298, 0x97D390), each once, inside hashed regions")
+print(f"[{'OK ' if ok else 'FAIL'}] custom designs: 3 pointers into main.dat (0x1E3958, 0x22A498, 0x97D390), each once, inside hashed regions, none in the PRO designs")
 
 print()
 print("ENGINE UNTOUCHED (apart from the SD folder name and the resident in its path strings)" if not failed else "ENGINE CHECK FAILED")

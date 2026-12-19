@@ -873,6 +873,12 @@ static void scnDesigns(const Save& s0) {
             Bytes eP = s.pPlain, eM = eM0; expectApply(eP, eM, s.model);
             CHECK_SAME(nandPlainP(s), eP); CHECK_SAME(nandPlainM(s), eM);
             CHECK(validHashes(nandPlainM(s), M_REGS, 19) == 19);
+            // Independent of the app's constants (NHSE 3.0 layout): the flag is at 0x22A498, after
+            // the 100 PRO designs (0x1F42F8, 100 x 0x8A8), which must come out byte for byte.
+            const Bytes m1 = nandPlainM(s);
+            CHECK(std::equal(m1.begin() + 0x1F42F8, m1.begin() + 0x22A498, s.mPlain.begin() + 0x1F42F8));
+            CHECK(memcmp(&m1[0x22A498 + 0x78], &heart[0x78], 0x2A5 - 0x78) == 0);               // palette + pixels of the flag
+            CHECK(m1[0x22A498 + 0x10] == 'H' && m1[0x1E3958 + 0x10] == 'H');
             CHECK_SAME(slurp(sd("backup_main.dat")), s.mEnc);
             CHECK(counters.commits == 1);
         });
