@@ -139,7 +139,7 @@ The folder should contain:
 | `item_stacks.txt` | Strongly recommended: the largest stack the game allows for each item (without it, quantities are only kept within 1–99, and the game cuts a stack that is too large in its own way) |
 | `item_collections.txt` | Recommended: the collections of *Catalog* and its type filter (without it, *Catalog* only searches) |
 | `catalogue_ac.txt` | Recommended: the colors of clothing in lists from catalogue.ac (without it, clothing in those lists is skipped) |
-| `jsQR.js` | Recommended: reading NookLink QR codes on the *Send a design* page (without it, the page can still draw and open design files) |
+| `jsQR.txt` | Recommended: reading NookLink QR codes on the *Send a design* page (without it, the page can still draw and open design files) |
 | `icon.png`, `ui_icons.png`, `author.png`, `nonstackable.txt` | Optional: icons, the picture in *About*, extra `1/slot` rules |
 
 ### Updating from the app
@@ -182,7 +182,7 @@ To get a design onto the console: *Designs › Receive a design…*, then open t
 
 - **draw** one: 32×32, 15 colours plus transparent, picked with the game's own sliders (30 hues, 15 vividness, 15 brightness) or typed as a hex colour; pen, fill, picker, mirror, undo;
 - **open a file**: `.acnh` (ACPatterns), `.nhd` (NHSE) or `.acnl` (New Leaf);
-- **scan a QR code** from a photo: the QR codes of New Leaf designs, as NookLink reads them (one QR code; PRO designs, made of four, aren't supported). The phone's camera takes the picture; the page reads it with [jsQR](https://github.com/cozmo/jsQR), served by the console (`jsQR.js`);
+- **scan a QR code** from a photo: the QR codes of New Leaf designs, as NookLink reads them (one QR code; PRO designs, made of four, aren't supported). The phone's camera takes the picture; the page reads it with [jsQR](https://github.com/cozmo/jsQR), served by the console (`jsQR.txt`, JavaScript kept under a `.txt` name);
 - **turn a picture** into a design (cropped square, 15 colours).
 
 A received design is only kept on the SD card. In *Designs*, **Y** puts it on the island flag; **A › Put in My Designs…** asks for a slot, and asks again before replacing a design you have (save that one to the SD card first if you want to keep it). On the island side, **A** › *Save to the SD card* copies any design you have to a file.
@@ -278,7 +278,7 @@ All in `sdmc:/switch/acnh_power_pockets/`.
 | `layout_*.dat` | the app | Cache of the save's region layout |
 | `lists/` | the app, or you | Lists from catalogue.ac: one `.json` file per list received (sending a list again replaces it), and the exports (`.json`) or share links (`.txt`) you copy there yourself. Delete them from *Your lists* or by hand |
 | `designs/` | the app, or you | Custom designs: one `.acnh` file per design received or saved from the island, and the `.acnh` / `.nhd` files you copy there yourself |
-| `jsQR.js` | you (install) | The QR code reader of the *Send a design* page (optional) |
+| `jsQR.txt` | you (install) | The QR code reader of the *Send a design* page (optional) |
 | `update/` | the app | A downloaded update, and the previous version after an update (`previous.nro`) |
 
 `user_favorites.txt` format:

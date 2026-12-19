@@ -4,7 +4,7 @@
 //
 // Draw (32x32, 15 colours + transparent, the game's colour sliders), open an .acnh / .nhd
 // file (680 bytes, the game's own layout) or a New Leaf .acnl, read a QR code from a
-// photo (jsQR, served from the SD card as /jsqr.js, loaded only then), or turn a picture
+// photo (jsQR, stored on the SD card as jsQR.txt, served as /jsqr.js, loaded only then), or turn a picture
 // into a design. It posts the 680 bytes in base64 to /send with the code. It knows
 // nothing of the save: the console checks the design and keeps it in its designs folder.
 // The New Leaf palette table comes from ACPatterns (Thulinma/ACNLPatternTool, WTFPL).
@@ -180,7 +180,7 @@ function image(f){return new Promise((ok,ko)=>{const u=URL.createObjectURL(f),i=
 let qrLib=null;
 function jsqr(){return qrLib||(qrLib=new Promise((ok,ko)=>{const s=document.createElement('script');s.src='/jsqr.js';s.onload=()=>window.jsQR?ok(window.jsQR):ko();s.onerror=()=>{qrLib=null;ko()};document.head.appendChild(s)}))}
 $('fqr').onchange=async()=>{const f=$('fqr').files[0];$('fqr').value='';if(!f)return;let dec,img;
- try{dec=await jsqr()}catch(_){return note(false,'Not loaded','The QR code reader is missing on the console: copy jsQR.js from the release zip into the app folder of the SD card.')}
+ try{dec=await jsqr()}catch(_){return note(false,'Not loaded','The QR code reader is missing on the console: copy jsQR.txt from the release zip into the app folder of the SD card.')}
  try{img=await image(f)}catch(_){return note(false,'Not loaded','This picture can\'t be opened.')}
  const c=document.createElement('canvas'),g=c.getContext('2d',{willReadFrequently:true});let r=null;
  for(const max of [1000,1600,600,2400]){const k=Math.min(1,max/Math.max(img.width,img.height));c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);g.drawImage(img,0,0,c.width,c.height);

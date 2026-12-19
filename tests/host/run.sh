@@ -23,7 +23,7 @@ echo
 echo "== unit tests (pp_update) =="
 $CXX $FLAGS -O1 -g -fsanitize=address,undefined \
     "$ROOT/source/pp_update.cpp" "$ROOT/tests/host/test_update.cpp" -lz -o "$OUT/test_update"
-PP_TMP="$OUT" "$OUT/test_update"
+PP_TMP="$OUT" PP_ROOT="$ROOT" "$OUT/test_update"
 
 echo
 echo "== unit tests (pp_lists, pp_receive) =="

@@ -94,7 +94,7 @@ static void testServer() {
     CHECK(talk(s, "GET /send HTTP/1.1\r\n\r\n").compare(0, 12, "HTTP/1.1 404") == 0);
     // The design page: same server, same /send and code, plus the QR code reader from the SD card.
     std::string js = talk(s, "GET /jsqr.js HTTP/1.1\r\n\r\n");
-    CHECK(js.compare(0, 15, "HTTP/1.1 200 OK") == 0 && js.find("Content-Type: text/javascript") != std::string::npos && js.find("PNG:jsQR.js") != std::string::npos);
+    CHECK(js.compare(0, 15, "HTTP/1.1 200 OK") == 0 && js.find("Content-Type: text/javascript") != std::string::npos && js.find("PNG:jsQR.txt") != std::string::npos);
     s.setPage(DESIGN_PAGE);
     std::string dp = talk(s, "GET / HTTP/1.1\r\n\r\n");
     CHECK(dp.find("<h1>Send a design</h1>") != std::string::npos && dp.find("/jsqr.js") != std::string::npos && dp.find("X-Code") != std::string::npos);

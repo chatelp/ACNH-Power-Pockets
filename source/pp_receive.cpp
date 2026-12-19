@@ -196,7 +196,7 @@ void ReceiveServer::handle(const std::function<ReceiveReply(const std::string&)>
     if (r.method == "GET") {
         static const struct { const char* path; const char* name; const char* type; } FILES[] = {
             { "/icon.png", "icon.png", "image/png" }, { "/author.png", "author.png", "image/png" }, { "/font.ttf", "font.ttf", "font/ttf" },
-            { "/jsqr.js", "jsQR.js", "text/javascript; charset=utf-8" } };
+            { "/jsqr.js", "jsQR.txt", "text/javascript; charset=utf-8" } };
         for (const auto& f : FILES) {
             std::string data;
             if (r.path == f.path && files_ && files_(f.name, data)) { respond(200, f.type, data); return; }
