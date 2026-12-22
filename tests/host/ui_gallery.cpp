@@ -149,7 +149,7 @@ int main(int argc, char** argv) {
     h.pockets = pockets; h.vals = vals; h.items = &items; h.favorites = &favs; h.stack = &stack; h.limits = &limits; h.glyphs = &glyphs;
     h.collections = &cols;
     h.saveReady = true; h.editSupported = true; h.loadoutNames = LOADOUT_NAMES; h.loadoutCount = 5;
-    h.sdDir = sd; h.version = "1.5.0";
+    h.sdDir = sd; h.version = "1.6.0";
     struct NoUpdater : Updater {                             // only there so that the button shows
         ReleaseInfo rel;
         bool online() override { return false; }
@@ -337,8 +337,8 @@ int main(int argc, char** argv) {
         std::vector<uint8_t> slots(DESIGN_SLOTS * DESIGN_SIZE, 0), flag(DESIGN_SIZE, 0), edited(DESIGN_SLOTS, 1);
         const struct { const char* name; int kind; } mine[] = { { "Kimono", 3 }, { "Picnic", 4 }, { "Beach towel", 6 }, { "Sunny", 5 },
                                                                  { "Navy shirt", 1 }, { "Lucky star", 7 }, { "Path", 4 } };
-        for (int i = 0; i < 7; i++) { const std::vector<uint8_t> d = makeDesign(mine[i].name, "Pierre", mine[i].kind); memcpy(slots.data() + i * DESIGN_SIZE, d.data(), DESIGN_SIZE); }
-        { const std::vector<uint8_t> f = makeDesign("Island", "Pierre", 6); memcpy(flag.data(), f.data(), DESIGN_SIZE); }
+        for (int i = 0; i < 7; i++) { const std::vector<uint8_t> d = makeDesign(mine[i].name, "Sam", mine[i].kind); memcpy(slots.data() + i * DESIGN_SIZE, d.data(), DESIGN_SIZE); }
+        { const std::vector<uint8_t> f = makeDesign("Island", "Sam", 6); memcpy(flag.data(), f.data(), DESIGN_SIZE); }
         const std::string ddir = sd + "designs";
         storeDesignFile(ddir, makeDesign("Cherry blossom", "Ana", 3).data());
         storeDesignFile(ddir, makeDesign("Heart", "Ana", 0).data());
@@ -346,7 +346,7 @@ int main(int argc, char** argv) {
         EngineHooks hd = h;
         hd.designs = Designs(slots.data(), flag.data(), edited.data());
         hd.owner.valid = true;
-        memcpy(hd.owner.player + 4, "P\0i\0e\0r\0r\0e\0", 12);
+        memcpy(hd.owner.player + 4, "S\0a\0m\0", 6);
         hd.designsDir = ddir;
         hd.info = [&](InfoData& d) {
             d.saveSizeOk = true; d.personalSize = 0x74A40; d.mainSize = 0x9B0E90;

@@ -1283,6 +1283,50 @@ static void scnEditOtherResident(const Save& s0) {
     g_arg0 = "app";
 }
 
+// Custom designs while the app runs on another resident: the design takes that resident's
+// identity, main.dat's backups go to their folder, and both residents' personal.dat stay as they were.
+static void scnDesignsOtherResident(const Save& s0) {
+    g_scn = "designs_other_resident";
+    static Save s; s = s0;
+    std::fill(s.mPlain.begin() + pp::DESIGNS_OFF_30, s.mPlain.begin() + pp::DESIGNS_OFF_30 + 100 * pp::DESIGN_SIZE, 0);
+    std::fill(s.mPlain.begin() + pp::DESIGN_EDITED_OFF_30, s.mPlain.begin() + pp::DESIGN_EDITED_OFF_30 + 100, 1);
+    fixHashes(s.mPlain, M_REGS, 19);
+    encrypt(s);
+    World w = makeWorld(g_scn, s);
+    Bytes p1 = s.pPlain;                                     // Villager1: Marie (her name is in her identity block)
+    for (int i = 0; i < 10; i++) { uint16_t ch = i < 5 ? (uint8_t)"Marie"[i] : 0; p1[0xC268 + 2 * i] = ch & 0xFF; p1[0xC268 + 2 * i + 1] = ch >> 8; }
+    fixHashes(p1, P_REGS, 2);
+    Bytes p1Enc = p1; CryptACNH(s.pHdr.data(), p1Enc.data(), p1Enc.size());
+    std::string cmd = "mkdir -p '" + w.root + "/nand/Villager1' '" + w.root + "/sdmc:/switch/acnh_power_pockets/designs'";
+    CHECK(system(cmd.c_str()) == 0);
+    writeFile(w.root + "/nand/Villager1/personal.dat", p1Enc);
+    writeFile(w.root + "/nand/Villager1/personalHeader.dat", s.pHdr);
+    static const Bytes heart = benchDesign("Heart", 3);
+    writeFile(w.root + "/sdmc:/switch/acnh_power_pockets/designs/Heart.acnh", heart);
+    const pp::DesignOwner marie = pp::ownerFromPersonal(p1.data(), p1.size()), pierre = pp::ownerFromPersonal(s.pPlain.data(), s.pPlain.size());
+    CHECK(marie.valid && memcmp(marie.player, pierre.player, sizeof marie.player) != 0);
+    g_arg0 = NRO; g_arg1 = "--resident=1";
+    launch(w, "Marie: a design on the flag", [&]() {
+        idle(2); SEE("Marie \xC2\xB7 20 slots");
+        panel(P_POCKETS, P_DESIGNS);
+        press(DOWN); press(Y); idle(2); SEE("is on the island flag");
+        panel(P_DESIGNS, P_POCKETS);
+        applyFromPanel(); SEE("Changes applied");
+        probe([&]() {
+            const Bytes m1 = nandPlainM(s);
+            CHECK(memcmp(&m1[pp::DESIGN_FLAG_OFF_30 + pp::DESIGN_PLAYER_OFF], marie.player, sizeof marie.player) == 0);
+            CHECK(memcmp(&m1[pp::DESIGN_FLAG_OFF_30 + 0x78], &heart[0x78], 0x2A5 - 0x78) == 0);
+            CHECK(std::equal(m1.begin() + 0x1F42F8, m1.begin() + 0x22A498, s.mPlain.begin() + 0x1F42F8));   // PRO designs
+            CHECK(validHashes(m1, M_REGS, 19) == 19);
+            CHECK_SAME(slurp(NAND_P), s.pEnc);                                           // Pierre: untouched
+            CHECK_SAME(slurp("nand/Villager1/personal.dat"), p1Enc);                     // Marie: nothing of hers changed
+            CHECK_SAME(slurp(sd("Villager1/backup_main.dat")), s.mEnc);                  // her backups, in her folder
+            CHECK(!fileThere(sd("backup_main.dat")));
+        });
+        quitFromPanel(); });
+    g_arg0 = "app"; g_arg1.clear();
+}
+
 // Optional: editing the SECOND resident of a real save dump (PP_REAL_SAVE as above, with
 // Villager1). The app restarts on them; an Apply must change only their pockets record and the
 // hashes, leave the first resident's file byte-identical, keep main.dat's data, and their backup
@@ -1665,6 +1709,7 @@ int main(int argc, char** argv) {
         { "fast_presses", scnFastPresses },
         { "other_residents", scnResidents },
         { "edit_other_resident", scnEditOtherResident },
+        { "designs_other_resident", scnDesignsOtherResident },
         { "real_save_resident", scnRealSaveResident },
         { "catalogue_lists", scnLists },
         { "bag_slots", scnBag },
