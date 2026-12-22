@@ -2,6 +2,7 @@
 // installation, and every way an installation can be interrupted. Run by tests/host/run.sh.
 #include "../../source/pp_update.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -9,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include <dirent.h>
 #include <sys/stat.h>
 #include <zlib.h>
 
@@ -451,12 +453,85 @@ static void testStore() {
     CHECK(!installedByStore(fs, root));
 }
 
+// The files the release workflow puts in the package must pass the updater of every console
+// already in the field: the entry rule of 1.5.0, frozen here as it shipped (a later change to
+// allowedEntry() does not reach those consoles). Reads the "Package" step of build.yml.
+static bool allowedBy150(const std::string& rel) {
+    if (rel.empty() || rel.size() > 80) return false;
+    for (char c : rel) if (!(isalnum((unsigned char)c) || c == '.' || c == '_' || c == '-' || c == '/')) return false;
+    std::string base = rel;
+    const size_t slash = rel.find('/');
+    if (slash != std::string::npos) {
+        if (rel.compare(0, slash, "licenses") != 0 || rel.find('/', slash + 1) != std::string::npos) return false;
+        base = rel.substr(slash + 1);
+    }
+    if (base.empty() || base[0] == '.' || base.find("..") != std::string::npos) return false;
+    if (slash == std::string::npos && base == "LICENSE") return true;
+    const size_t dot = base.rfind('.');
+    const std::string ext = dot == std::string::npos ? std::string() : base.substr(dot + 1);
+    if (ext == "nro") return rel == "acnh_power_pockets.nro";
+    if (ext != "txt" && ext != "png" && ext != "ttf" && ext != "md") return false;
+    if (base.compare(0, 14, "user_favorites") == 0 || base == "session_mark.txt") return false;
+    return true;
+}
+static void testPackageLayout() {
+    const char* root = getenv("PP_ROOT");
+    if (!root) { printf("  package layout: skipped (PP_ROOT not set)\n"); return; }
+    const std::string repo = root;
+    FILE* f = fopen((repo + "/.github/workflows/build.yml").c_str(), "rb");
+    CHECK(f != nullptr);
+    if (!f) return;
+    const std::string DEST = "dist/switch/acnh_power_pockets/";
+    std::vector<std::string> files;
+    char line[2048]; bool inStep = false; int cps = 0;
+    while (fgets(line, sizeof line, f)) {
+        std::string l = line;
+        if (l.find("- name:") != std::string::npos) inStep = l.find("Package (SD card layout)") != std::string::npos;
+        if (!inStep) continue;
+        while (!l.empty() && (l.back() == '\n' || l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        const size_t c = l.find("cp ");
+        if (c == std::string::npos || l.size() < DEST.size() || l.compare(l.size() - DEST.size(), DEST.size(), DEST) != 0) continue;
+        cps++;
+        std::vector<std::string> w; size_t i = c + 3;
+        while (i < l.size()) { while (i < l.size() && l[i] == ' ') i++; size_t j = l.find(' ', i); if (j == std::string::npos) j = l.size(); if (j > i) w.push_back(l.substr(i, j - i)); i = j; }
+        w.pop_back();                                                       // the destination
+        bool recursive = false;
+        for (const std::string& a : w) {
+            if (a == "-R" || a == "-r") { recursive = true; continue; }
+            if (recursive) {                                                // a folder: every file in it
+                DIR* d = opendir((repo + "/" + a).c_str());
+                CHECK(d != nullptr);
+                if (!d) continue;
+                while (dirent* e = readdir(d)) if (e->d_name[0] != '.') files.push_back(a.substr(a.rfind('/') + 1) + "/" + e->d_name);
+                closedir(d);
+            } else {
+                files.push_back(a.substr(a.rfind('/') == std::string::npos ? 0 : a.rfind('/') + 1));
+                struct stat st;
+                if (a != "acnh_power_pockets.nro" && stat((repo + "/" + a).c_str(), &st) != 0) { printf("    missing in the repo: %s\n", a.c_str()); CHECK(false); }
+            }
+        }
+    }
+    fclose(f);
+    CHECK(cps >= 3 && files.size() >= 15);
+    bool hasNro = false; int refused = 0;
+    for (const std::string& rel : files) {
+        std::string r;
+        const bool old = allowedBy150(rel), now = allowedEntry(std::string(P) + rel, r);
+        if (!old || !now) printf("    refused by the %s updater: %s\n", old ? "current" : "1.5.0", rel.c_str());
+        CHECK(old && now);
+        if (!old || !now) refused++;
+        if (rel == "acnh_power_pockets.nro") hasNro = true;
+    }
+    CHECK(hasNro);
+    printf("  package layout: %zu files, %d refused by an updater\n", files.size(), refused);
+}
+
 int main() {
     const char* t = getenv("PP_TMP");
     g_tmp = std::string(t ? t : "/tmp") + "/update_test";
     std::string cmd = "rm -rf '" + g_tmp + "' && mkdir -p '" + g_tmp + "'";
     if (system(cmd.c_str()) != 0) return 2;
-    testVersions(); testSha(); testRelease(); testEntries(); testUnpack(); testInstall(); testJob(); testTestChannel(); testStore(); testRealPackage();
+    testVersions(); testSha(); testRelease(); testEntries(); testUnpack(); testInstall(); testJob(); testTestChannel(); testStore(); testPackageLayout(); testRealPackage();
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -1,6 +1,7 @@
 // Tests of the "Receive a list" server (source/pp_receive.cpp) over real local sockets.
 #include "../../source/pp_receive.h"
 #include "../../source/pp_lists.h"
+#include "../../source/pp_designs_page.h"
 
 #include <csignal>
 #include <cstdio>
@@ -91,6 +92,16 @@ static void testServer() {
     CHECK(talk(s, "GET /../author.png HTTP/1.1\r\n\r\n").compare(0, 12, "HTTP/1.1 404") == 0);
     CHECK(talk(s, "POST /author.png HTTP/1.1\r\nContent-Length: 0\r\n\r\n").compare(0, 12, "HTTP/1.1 404") == 0);
     CHECK(talk(s, "GET /send HTTP/1.1\r\n\r\n").compare(0, 12, "HTTP/1.1 404") == 0);
+    // The design page: same server, same /send and code, plus the QR code reader from the SD card.
+    std::string js = talk(s, "GET /jsqr.js HTTP/1.1\r\n\r\n");
+    CHECK(js.compare(0, 15, "HTTP/1.1 200 OK") == 0 && js.find("Content-Type: text/javascript") != std::string::npos && js.find("PNG:jsQR.txt") != std::string::npos);
+    s.setPage(DESIGN_PAGE);
+    std::string dp = talk(s, "GET / HTTP/1.1\r\n\r\n");
+    CHECK(dp.find("<h1>Send a design</h1>") != std::string::npos && dp.find("/jsqr.js") != std::string::npos && dp.find("X-Code") != std::string::npos);
+    CHECK(dp.find("--amber:#E8A33D") != std::string::npos && dp.find("http://") == std::string::npos && dp.find("https://cdn") == std::string::npos);
+    CHECK(dp.find("FFEEFFFF99AAEE5599") != std::string::npos);                // the New Leaf palette is in the page
+    s.setPage(nullptr);
+    CHECK(talk(s, "GET / HTTP/1.1\r\n\r\n").find("<h1>Send a list</h1>") != std::string::npos);
     CHECK(talk(s, "OPTIONS /send HTTP/1.1\r\nOrigin: https://evil.example\r\n\r\n").find("Access-Control") == std::string::npos);
     std::string r = talk(s, post("4821", "a good list"));
     CHECK(r.compare(0, 15, "HTTP/1.1 200 OK") == 0 && r.find("{\"ok\":true,\"message\":\"Got \\\"it\\\"\"}") != std::string::npos && g_got == "a good list" && s.received() == 1);

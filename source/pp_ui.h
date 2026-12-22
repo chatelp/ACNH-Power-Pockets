@@ -21,6 +21,7 @@
 #include "pp_update.h"
 #include "pp_lists.h"
 #include "pp_receive.h"
+#include "pp_designs.h"
 
 namespace pp {
 
@@ -58,12 +59,14 @@ public:
     virtual void setTestChannel(bool on) = 0;     // only while nothing runs
 };
 
-// "Receive a list" over the local network (main.cpp: sockets + ReceiveServer). Open only
-// while its screen is shown. It knows nothing of the save.
+// "Receive a list" or "Receive a design" over the local network (main.cpp: sockets +
+// ReceiveServer). Open only while its screen is shown. It knows nothing of the save.
+enum ReceiveKind { RK_LIST, RK_DESIGN };
 class Receiver {
 public:
     virtual ~Receiver() {}
-    virtual bool open(std::string& address, int& code, bool& offline) = 0;   // never turns Wi-Fi on
+    // The page served is the list page or the design page. Never turns Wi-Fi on.
+    virtual bool open(std::string& address, int& code, bool& offline, ReceiveKind kind) = 0;
     virtual void close() = 0;
     virtual void poll(const std::function<ReceiveReply(const std::string&)>& onText) = 0;
     virtual bool lockedOut() = 0;
@@ -108,7 +111,11 @@ struct EngineHooks {
     ImportedLists* lists = nullptr;       // optional: catalogue.ac lists (Catalog > Your lists)
     const ClothingIds* clothing = nullptr;
     std::string listsDir;                 // sdmc:/switch/acnh_power_pockets/lists
-    Receiver* receiver = nullptr;         // optional: Catalog > Your lists > Receive
+    Receiver* receiver = nullptr;         // optional: Catalog > Your lists > Receive, Designs > Receive
+    // ---- Custom designs: pointers into the decrypted main.dat, like the pockets (invariant I1) ----
+    Designs designs;                      // empty unless the save layout is known (editSupported)
+    DesignOwner owner;                    // the player (personal.dat): a design put on the island becomes theirs
+    std::string designsDir;               // sdmc:/switch/acnh_power_pockets/designs
     std::string startupNote;              // toast shown at launch (result of an update)
     bool startupWarn = false;
 

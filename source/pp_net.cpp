@@ -1,5 +1,6 @@
 // ACNH Power Pockets - network side of the updates, see pp_net.h.
 #include "pp_net.h"
+#include "pp_designs_page.h"
 
 #include <curl/curl.h>
 
@@ -88,7 +89,7 @@ NetError CurlClient::get(const std::string& url, size_t maxBytes, const std::fun
     }
 }
 
-bool ReceiveService::open(std::string& address, int& code, bool& offline) {
+bool ReceiveService::open(std::string& address, int& code, bool& offline, ReceiveKind kind) {
     close();
     offline = false;
     error_[0] = 0;
@@ -106,6 +107,7 @@ bool ReceiveService::open(std::string& address, int& code, bool& offline) {
     u32 r = 0;
     randomGet(&r, sizeof r);
     code = (int)(r % 10000);
+    server_.setPage(kind == RK_DESIGN ? DESIGN_PAGE : nullptr);
     server_.setFiles([this](const std::string& name, std::string& data) {   // only the three names the server asks for
         FILE* f = fopen((sdDir_ + name).c_str(), "rb");
         if (!f) return false;

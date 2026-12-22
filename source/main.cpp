@@ -887,6 +887,9 @@ int main(int argc, char** argv) {
                 if (editSupported) {                          // the hash words follow the data they protect
                     for (int i = 0; i < HASH_PN; i++) okP.push_back({ HASH_P[i].off, 4 });
                     for (int i = 0; i < HASH_MN; i++) okM.push_back({ HASH_M[i].off, 4 });
+                    okM.push_back({ pp::DESIGNS_OFF_30, (uint32_t)(pp::DESIGN_SLOTS * pp::DESIGN_SIZE) });   // custom designs
+                    okM.push_back({ pp::DESIGN_FLAG_OFF_30, pp::DESIGN_SIZE });
+                    okM.push_back({ pp::DESIGN_EDITED_OFF_30, (uint32_t)pp::DESIGN_SLOTS });
                 }
                 if (pp::diffOutside(personal, cp, pSz, okP.data(), (int)okP.size()) != 0 || pp::diffOutside(mainData, cm, mSz, okM.data(), (int)okM.size()) != 0)
                     res = pp::BC_CORRUPT;
@@ -967,6 +970,14 @@ int main(int argc, char** argv) {
     hooks.lists = &importedLists;
     hooks.clothing = &clothingIds;
     hooks.listsDir = sdDir + "lists";
+    // Custom designs: My Designs, the island flag and their "edited" bytes, inside the decrypted
+    // main.dat. Placing one is a pending change in that buffer, written by the untouched doSave()
+    // with the rest of it; finalizeBuffers() recomputes the hashes of those regions first.
+    if (editSupported) {
+        hooks.designs = pp::Designs(mainData + pp::DESIGNS_OFF_30, mainData + pp::DESIGN_FLAG_OFF_30, mainData + pp::DESIGN_EDITED_OFF_30);
+        hooks.owner = pp::ownerFromPersonal(personal, pSz);
+    }
+    hooks.designsDir = sdDir + "designs";
     if (updRecovered == pp::REC_PENDING_CONFIRM) {            // first launch after an update: it works, forget the old files
         pp::confirmUpdate(updFs, updPaths);
         char note[96];

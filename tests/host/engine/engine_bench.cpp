@@ -13,9 +13,11 @@
 #include "fake_platform.h"
 #include "pp_model.h"
 #include "pp_update.h"
+#include "pp_designs.h"
 
 #include <switch.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -247,7 +249,7 @@ template <class Build> static void launch(const World& w, const char* label, Bui
 static const uint64_t A = HidNpadButton_A, B = HidNpadButton_B, Y = HidNpadButton_Y, L = HidNpadButton_L, R = HidNpadButton_R,
                       UP = HidNpadButton_Up, DOWN = HidNpadButton_Down, LEFT = HidNpadButton_Left, RIGHT = HidNpadButton_Right,
                       PLUS = HidNpadButton_Plus, MINUS = HidNpadButton_Minus, ZL = HidNpadButton_ZL, ZR = HidNpadButton_ZR, X = HidNpadButton_X;
-enum { P_POCKETS, P_FAVS, P_CATALOG, P_MONEY, P_TURNIPS, P_LOADOUTS, P_SYSTEM };
+enum { P_POCKETS, P_FAVS, P_CATALOG, P_DESIGNS, P_MONEY, P_TURNIPS, P_LOADOUTS, P_SYSTEM };
 enum { ROW_RESTORE, ROW_SESSION, ROW_DOCTOR };
 static const int HOLD_FRAMES = 110;                             // 1.76 s of virtual time > 1.5 s
 
@@ -816,6 +818,92 @@ static void scnRealSave(const Save&) {
         });
         quitFromPanel();
     });
+}
+
+// Custom designs through the real main.cpp: a design from the SD card goes on the island flag
+// and in My Design 1. Apply changes exactly those 2 blocks, that edited byte and the hashes;
+// the SD backup made then is accepted for restoring; Discard writes nothing.
+static Bytes benchDesign(const char* name, int seed) {
+    Bytes d(pp::DESIGN_SIZE, 0);
+    d[4] = 9;
+    for (int i = 0; name[i] && i < 20; i++) d[pp::DESIGN_NAME_OFF + 2 * i] = (uint8_t)name[i];
+    const char* who = "Ana";
+    for (int i = 0; who[i]; i++) d[pp::DESIGN_PLAYER_OFF + 4 + 2 * i] = (uint8_t)who[i];
+    for (int i = 0; i < 45; i++) d[pp::DESIGN_PALETTE_OFF + i] = (uint8_t)(i * 37 + seed);
+    for (int i = 0; i < 1024; i++) pp::designSetPixel(d.data(), i % 32, i / 32, (i / 32 + seed) % 16);   // row 15 - seed: transparent
+    d[pp::DESIGN_USAGE_OFF] = 0x0F; d[pp::DESIGN_USAGE_OFF + 1] = 0xDD;       // as ACPatterns writes it
+    return d;
+}
+static void scnDesigns(const Save& s0) {
+    g_scn = "custom_designs";
+    static Save s; s = s0;
+    std::fill(s.mPlain.begin() + pp::DESIGNS_OFF_30, s.mPlain.begin() + pp::DESIGNS_OFF_30 + 100 * pp::DESIGN_SIZE, 0);   // 100 empty slots
+    std::fill(s.mPlain.begin() + pp::DESIGN_EDITED_OFF_30, s.mPlain.begin() + pp::DESIGN_EDITED_OFF_30 + 100, 1);
+    fixHashes(s.mPlain, M_REGS, 19);
+    encrypt(s);
+    static const Bytes heart = benchDesign("Heart", 3);
+    // What Apply must write: the app's own placeDesign() is trusted for the block layout
+    // (unit-tested), the bench checks that nothing else of either file changes.
+    static Bytes eM0; eM0 = s.mPlain;
+    {
+        const pp::DesignOwner o = pp::ownerFromPersonal(s.pPlain.data(), s.pPlain.size());
+        CHECK(o.valid);
+        pp::Designs d(&eM0[pp::DESIGNS_OFF_30], &eM0[pp::DESIGN_FLAG_OFF_30], &eM0[pp::DESIGN_EDITED_OFF_30]);
+        CHECK(pp::placeDesign(d, pp::DESIGN_FLAG, heart.data(), o) && pp::placeDesign(d, 0, heart.data(), o));
+        CHECK(eM0[pp::DESIGN_EDITED_OFF_30] == 0 && eM0[pp::DESIGN_EDITED_OFF_30 + 1] == 1);
+        CHECK(memcmp(&eM0[pp::DESIGN_FLAG_OFF_30 + pp::DESIGN_PLAYER_OFF], &s.pPlain[pp::PERSONAL_ID_OFF_30 + 0x1C], 24) == 0);
+    }
+    World w = makeWorld(g_scn, s);
+    mkdir((w.root + "/sdmc:/switch/acnh_power_pockets/designs").c_str(), 0777);
+    writeFile(w.root + "/sdmc:/switch/acnh_power_pockets/designs/Heart.acnh", heart);
+    launch(w, "place and apply", [&]() {
+        idle(2);
+        panel(P_POCKETS, P_DESIGNS);
+        SEE("Heart"); SEE("Receive a design");
+        press(DOWN); press(Y); idle(2);                         // Heart on the island flag
+        SEE("is on the island flag"); SEE("1 change");
+        press(B); press(A); press(DOWN); press(A); idle(2);     // its menu > Put in My Designs...: slot 1 (empty)
+        press(A); idle(2);
+        SEE("is in My Design 1"); SEE("2 changes");
+        probe([&]() { CHECK(counters.nandWrites == 0 && counters.commits == 0); });
+        press(PLUS); idle(2); SEE("DESIGNS"); SEE("Island flag"); SEE("My Design 1");
+        press(A); idle(6);
+        SEE("Changes applied"); SEE("Up to date");
+        probe([&]() {
+            Bytes eP = s.pPlain, eM = eM0; expectApply(eP, eM, s.model);
+            CHECK_SAME(nandPlainP(s), eP); CHECK_SAME(nandPlainM(s), eM);
+            CHECK(validHashes(nandPlainM(s), M_REGS, 19) == 19);
+            // Independent of the app's constants (NHSE 3.0 layout): the flag is at 0x22A498, after
+            // the 100 PRO designs (0x1F42F8, 100 x 0x8A8), which must come out byte for byte.
+            const Bytes m1 = nandPlainM(s);
+            CHECK(std::equal(m1.begin() + 0x1F42F8, m1.begin() + 0x22A498, s.mPlain.begin() + 0x1F42F8));
+            CHECK(memcmp(&m1[0x22A498 + 0x78], &heart[0x78], 0x2A5 - 0x78) == 0);               // palette + pixels of the flag
+            CHECK(m1[0x22A498 + 0x10] == 'H' && m1[0x1E3958 + 0x10] == 'H');
+            CHECK_SAME(slurp(sd("backup_main.dat")), s.mEnc);
+            CHECK(counters.commits == 1);
+        });
+        // The SD backup (the state before Apply) differs in the designs: still accepted.
+        panel(P_DESIGNS, P_SYSTEM);
+        systemRow(ROW_RESTORE);
+        SEE("Restore the SD backup?");
+        confirmHold();
+        SEE("Save restored");
+        probe([&]() { CHECK_SAME(slurp(NAND_P), s.pEnc); CHECK_SAME(slurp(NAND_M), s.mEnc); CHECK(counters.commits == 2); });
+        panel(P_SYSTEM, P_POCKETS);
+        SEE("Up to date");
+        quitFromPanel();
+    });
+    World w2 = makeWorld("custom_designs_discard", s);
+    mkdir((w2.root + "/sdmc:/switch/acnh_power_pockets/designs").c_str(), 0777);
+    writeFile(w2.root + "/sdmc:/switch/acnh_power_pockets/designs/Heart.acnh", heart);
+    launch(w2, "place and discard", [&]() {
+        idle(2);
+        panel(P_POCKETS, P_DESIGNS);
+        press(DOWN); press(Y); idle(2); SEE("1 change");
+        press(MINUS); press(RIGHT); press(A); idle(2);
+        SEE("Up to date");
+        panel(P_DESIGNS, P_POCKETS); quitFromPanel();
+    }, [&]() { CHECK(counters.nandWrites == 0 && counters.commits == 0); CHECK_SAME(slurp(NAND_M), s.mEnc); });
 }
 
 // Turnips panel: the real main.cpp hook reads the Stalk Market from the decrypted main.dat
@@ -1569,6 +1657,7 @@ int main(int argc, char** argv) {
         { "real_save", scnRealSave },
         { "read_only_save", [](const Save&) { scnReadOnly(); } },
         { "turnips_read_only", scnTurnips },
+        { "custom_designs", scnDesigns },
         { "panels_wrap", scnPanelsWrap },
         { "update", scnUpdate },
         { "update_store", scnUpdateStore },

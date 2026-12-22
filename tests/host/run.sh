@@ -23,7 +23,7 @@ echo
 echo "== unit tests (pp_update) =="
 $CXX $FLAGS -O1 -g -fsanitize=address,undefined \
     "$ROOT/source/pp_update.cpp" "$ROOT/tests/host/test_update.cpp" -lz -o "$OUT/test_update"
-PP_TMP="$OUT" "$OUT/test_update"
+PP_TMP="$OUT" PP_ROOT="$ROOT" "$OUT/test_update"
 
 echo
 echo "== unit tests (pp_lists, pp_receive) =="
@@ -33,6 +33,12 @@ PP_TMP="$OUT" PP_ASSETS="$ROOT/assets" "$OUT/test_lists"
 $CXX $FLAGS -O1 -g -fsanitize=address,undefined \
     "$ROOT/source/pp_receive.cpp" "$ROOT/tests/host/test_receive.cpp" -o "$OUT/test_receive"
 "$OUT/test_receive"
+
+echo
+echo "== unit tests (pp_designs) =="
+$CXX $FLAGS -O1 -g -fsanitize=address,undefined \
+    "$ROOT/source/pp_designs.cpp" "$ROOT/tests/host/test_designs.cpp" -o "$OUT/test_designs"
+"$OUT/test_designs"
 
 echo
 echo "== syntax check against libnx / SDL2 stubs =="
