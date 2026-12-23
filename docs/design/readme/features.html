@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<!-- Features card at the top of the README (docs/design/readme/features.png).
+     Colours from docs/design/CHARTE.md, font assets/font.ttf, pictures from assets/item_glyphs.png.
+     Regenerate with: sh docs/design/readme/render.sh -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: "PP Varela"; src: url("../../../assets/font.ttf") format("truetype"); }
+:root {
+  --leaf: #7AC143; --panel: #F8F5EC; --alt: #F1EBDD; --sunken: #E6DCC3; --line: #DDD0B4;
+  --wood: #7A5C3E; --wood-dark: #5C4430; --wood-ink: #EADFC8; --text: #5A4029; --text2: #7A5C3E;
+  --ink: #3B2A1A; --modified: #E8A33D; --select: #3F7A2E; --fav: #F2B705;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 880px; background: transparent; }
+body { font-family: "PP Varela", sans-serif; color: var(--text); }
+.bg {
+  width: 880px; padding: 18px;
+  background-color: var(--leaf);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Ccircle cx='8' cy='8' r='4' fill='%236FB739'/%3E%3Ccircle cx='24' cy='24' r='4' fill='%236FB739'/%3E%3C/svg%3E");
+  border-radius: 20px;
+}
+.card { background: var(--panel); border: 4px solid var(--wood-dark); border-radius: 16px; overflow: hidden; }
+.head {
+  background: var(--wood); color: var(--panel); padding: 10px 20px;
+  display: flex; justify-content: space-between; align-items: baseline;
+}
+.head h1 { font-size: 22px; font-weight: normal; }
+.head span { font-size: 14px; color: var(--wood-ink); }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px; }
+.tile { display: flex; gap: 14px; align-items: center; background: var(--alt); border-radius: 8px; padding: 10px 12px; }
+.pic {
+  flex: none; width: 60px; height: 60px; border-radius: 8px; background: var(--sunken);
+  display: flex; align-items: center; justify-content: center;
+}
+.glyph {
+  width: 48px; height: 48px; image-rendering: pixelated;
+  background-image: url("../../../assets/item_glyphs.png");
+  background-size: 4704px 144px;          /* 98 cells of 24 px, drawn at 2x */
+}
+.tile h2 { font-size: 18px; font-weight: normal; color: var(--text); margin-bottom: 3px; }
+.tile p { font-size: 13.5px; line-height: 1.35; color: var(--text2); }
+/* designs: a 6x6 pixel pattern */
+.px { display: grid; grid-template-columns: repeat(6, 7px); gap: 0; border: 2px solid var(--wood-dark); }
+.px i { width: 7px; height: 7px; display: block; }
+/* review: the amber "changes" chip of the app header */
+.chip { background: var(--modified); color: var(--ink); font-size: 13px; border-radius: 6px; padding: 4px 6px; text-align: center; line-height: 1.15; }
+.foot { border-top: 2px solid var(--line); padding: 9px 20px 11px; font-size: 13.5px; color: var(--text2); text-align: center; }
+.foot b { font-weight: normal; color: var(--text); }
+</style>
+</head>
+<body>
+<div class="bg"><div class="card">
+  <div class="head"><h1>What it does</h1><span>Nintendo Switch · Atmosphère · ACNH 3.0.x</span></div>
+  <div class="grid">
+    <div class="tile"><div class="pic"><div class="glyph" style="background-position:-4320px 0"></div></div>
+      <div><h2>Ten slots in ten presses</h2><p>All your 20, 30 or 40 pocket slots. <b>Y</b> fills the next empty one and never overwrites.</p></div></div>
+    <div class="tile"><div class="pic"><div class="glyph" style="background-position:-2832px 0"></div></div>
+      <div><h2>Favorites and catalog</h2><p>69 built-in favorites, about 11,000 items to search, 113 themed collections.</p></div></div>
+    <div class="tile"><div class="pic"><div class="glyph" style="background-position:-4656px 0"></div></div>
+      <div><h2>Lists from catalogue.ac</h2><p>Sent from your phone over your own Wi-Fi, then put in your pockets in one go.</p></div></div>
+    <div class="tile"><div class="pic"><div class="px" id="px"></div></div>
+      <div><h2>Your own designs</h2><p>Drawn, opened or scanned on your phone, then put on the island flag or in My Designs.</p></div></div>
+    <div class="tile"><div class="pic"><div class="glyph" style="background-position:-3696px 0"></div></div>
+      <div><h2>Every resident</h2><p>See the pockets of everyone on the island, and edit their pockets, Bells and Miles.</p></div></div>
+    <div class="tile"><div class="pic"><div class="glyph" style="background-position:-4368px 0"></div></div>
+      <div><h2>Bells, Miles and loan</h2><p>Wallet, Bank, Nook Miles and house loan, by steps or typed in.</p></div></div>
+    <div class="tile"><div class="pic"><div class="glyph" style="background-position:-768px 0"></div></div>
+      <div><h2>This week's turnips</h2><p>Daisy Mae's price, the whole week's prices and their pattern. Read-only.</p></div></div>
+    <div class="tile"><div class="pic"><div class="chip">+<br>Review</div></div>
+      <div><h2>Nothing written until you apply</h2><p>Every change reviewed first, hashes checked and backups kept before each write.</p></div></div>
+  </div>
+  <div class="foot">Also: <b>a picture and a color for every item</b> · <b>stacks kept within the game's limits</b> · <b>five loadouts</b> · <b>updates from the app</b></div>
+</div></div>
+<script>
+// a tiny heart on the island flag colours
+const P = ["#F8F5EC", "#D9534A", "#3F7A2E", "#F2C14E"];
+const M = ["000000", "011010", "111111", "111111", "011110", "001100"];
+const px = document.getElementById("px");
+for (const row of M) for (const c of row) { const i = document.createElement("i"); i.style.background = P[+c]; px.appendChild(i); }
+// render.sh reads the height to size the screenshot
+document.fonts.ready.then(() => document.body.dataset.h = Math.ceil(document.querySelector(".bg").getBoundingClientRect().height));
+</script>
+</body>
+</html>

@@ -1,26 +1,38 @@
 # ACNH Power Pockets
 
-> [!CAUTION]
-> **This tool writes directly to your Animal Crossing: New Horizons save. It can corrupt it, and a corrupted island may be impossible to recover.**
->
-> - **Back up your save with [JKSV](https://github.com/J-D-K/JKSV) or [Checkpoint](https://github.com/BernardoGiordano/Checkpoint) before every editing session, and copy that backup to a computer.** The app's own SD backups are a safety net, not a replacement.
-> - Play offline only. Editing saves can get you into trouble online and may break Nintendo's terms of service. Never trade edited or unreleased items with other players.
-> - Provided **as is, with no warranty of any kind** (MIT license). You alone are responsible for what happens to your save, your console and your accounts. Not affiliated with or endorsed by Nintendo.
-
-![Power Pockets: pocket and Bells editor for ACNH](banner.png)
-
-**[Download a release](../../releases)** · [Discussion on GBAtemp](https://gbatemp.net/threads/release-acnh-power-pockets-pocket-bells-editor-for-acnh-on-the-console-fork-of-acnh-save-editor-pre-release.686451/) · Nintendo Switch with Atmosphère · Animal Crossing: New Horizons 3.0.x
+![Power Pockets: pockets, Bells and designs for ACNH](banner.png)
 
 **Fill your pockets fast, and see every change before a single byte is written.**
+
+<img src="docs/design/readme/features.png" width="880" alt="What it does: ten slots in ten presses; favorites and catalog (69 built-in favorites, about 11,000 items, 113 collections); lists from catalogue.ac; your own designs on the island flag or in My Designs; every resident; Bells, Miles and loan; this week's turnips, read-only; nothing written until you apply">
+
+**[Download the latest release](../../releases/latest)** · [Homebrew App Store](https://hb-app.store/switch/ACNH-Power-Pockets) · [GameBanana](https://gamebanana.com/tools/24975) · [Discussion on GBAtemp](https://gbatemp.net/threads/release-acnh-power-pockets-pocket-bells-editor-for-acnh-on-the-console-fork-of-acnh-save-editor-pre-release.686451/)
 
 ACNH Power Pockets is a homebrew app for the Nintendo Switch (Atmosphère). It edits the pocket slots (20, 30 or 40, as many as you have unlocked), Bells and Nook Miles of any resident of your island, and the house loan, directly on the console. It also puts your own custom designs on the island flag or in My Designs, and shows this week's turnip prices, read from the save without changing it.
 
 It is a fork of [ACNH-Save-Editor](https://github.com/cbreezy210/ACNH-Save-Editor) by cbreezy210. The save engine is the upstream one: the only things changed in it are file paths (the SD folder where it keeps its backups, and the resident whose file it opens). The interface is new, built around inventory work. See [Where it comes from](#where-it-comes-from).
 
+> [!CAUTION]
+> **This tool writes directly to your Animal Crossing: New Horizons save. A corrupted island may be impossible to recover.**
+>
+> - **Back up your save with [JKSV](https://github.com/J-D-K/JKSV) or [Checkpoint](https://github.com/BernardoGiordano/Checkpoint) before every editing session, and copy that backup to a computer.** The app's own SD backups are a safety net, not a replacement.
+> - Play offline only, and never trade edited or unreleased items with other players. Editing saves may break Nintendo's terms of service.
+> - Provided **as is, with no warranty of any kind** (MIT license). Not affiliated with or endorsed by Nintendo.
+
 ![Ten slots in ten presses: Nook Miles Tickets taken from Favorites, Y pressed ten times, then the Review screen and Apply](docs/screenshots/demo.gif)
+
+## What's new
+
+- **1.6.0** (December 2026): your own designs on the island flag or in My Designs, drawn, opened or scanned on your phone. See [Custom designs](#custom-designs).
+- **1.5.0** (December 2026): every resident of the island. **ZL / ZR** shows their pockets, **X** edits their pockets, Bells and Nook Miles.
+- **1.4.1** (December 2026): installed from the Homebrew App Store, the app leaves updates to the store.
+- **1.4.0** (November 2026): lists from catalogue.ac sent from your phone, and updates from the app.
+
+Every version and its notes: [Releases](../../releases).
 
 ## Contents
 
+- [What's new](#whats-new)
 - [A quick tour](#a-quick-tour)
 - [First-use test](#first-use-test)
 - [Install](#install)
@@ -36,7 +48,7 @@ It is a fork of [ACNH-Save-Editor](https://github.com/cbreezy210/ACNH-Save-Edito
 
 ## A quick tour
 
-Eight panels, switched with **L** and **R**. **A** opens a menu of actions for whatever is selected. **Y** does the most common one directly.
+Eight panels, switched with **L** and **R**: Pockets, Favorites, Catalog, Bells & Miles, Designs, Turnips, Loadouts and System. **A** opens a menu of actions for whatever is selected. **Y** does the most common one directly.
 
 ### Ten slots in ten presses
 
@@ -50,6 +62,15 @@ With the pocket upgrades from Nook's Cranny, the grid shows your 30 or 40 slots.
 |---|---|
 | ![Favorites panel with the YOURS and BUILT-IN groups](docs/screenshots/favorites.png) | ![Action menu of a pocket slot](docs/screenshots/slot-menu.png) |
 | **Favorites.** Yours first, then the 69 built-in ones: useful items and tools, fruits, vegetables, common and seasonal materials, and a few rare finds. Add or remove them from the app; they are saved on the SD card. | **One menu per slot.** Fill empty slots, change a quantity, pick the item up, favorite it, revert it, clear it. |
+
+### Every resident of the island
+
+**ZL / ZR** on *Pockets* shows the pockets of the island's other residents, with their name. Viewing them is read-only. To edit them, press **X**: the app restarts on that resident, and *Pockets*, *Bells & Miles*, the Review and Apply work as for the first resident. Each resident's backups go to a folder of their own. Started from the Homebrew Menu, the app opens on the first resident. Checked in the game (ACNH 3.0.3): tickets placed in the second resident's pockets were there in their game.
+
+| | |
+|---|---|
+| ![Another resident's pockets, read-only, with X to edit them](docs/screenshots/resident-view.png) | ![Edit Marie's pockets? The app restarts on Marie](docs/screenshots/resident-edit.png) |
+| **Another resident**, read-only. **ZL / ZR** for the next one. | **X: edit them.** The app restarts on that resident. |
 
 ### A picture and a color for every item
 
@@ -69,18 +90,11 @@ Plan a room on [The ULTIMATE Catalogue](https://catalogue.ac), then send your li
 | ![Your lists in the Catalog: Receive a list, then two lists from catalogue.ac](docs/screenshots/lists.png) | ![A list from catalogue.ac open in the Catalog](docs/screenshots/list-open.png) |
 | **Your lists**, above the collections. **A** for Fill pockets or Delete, **Y** to open. | **A list, open.** Take its items with **Y**, like any collection. |
 
-![Loadouts panel with a preview of the saved pockets](docs/screenshots/loadouts.png)
+### Bells, Miles and the house loan
 
-**Loadouts.** Five pocket setups saved on the SD card, with a preview.
+Wallet, Bank, Nook Miles and House loan, stepped with the D-pad or typed in. A warning shows above the game's wallet limit (99,999).
 
-### Every resident of the island
-
-**ZL / ZR** on *Pockets* shows the pockets of the island's other residents, with their name. Viewing them is read-only. To edit them, press **X**: the app restarts on that resident, and *Pockets*, *Bells & Miles*, the Review and Apply work as for the first resident. Each resident's backups go to a folder of their own. Started from the Homebrew Menu, the app opens on the first resident. Checked in the game (ACNH 3.0.3): tickets placed in the second resident's pockets were there in their game.
-
-| | |
-|---|---|
-| ![Another resident's pockets, read-only, with X to edit them](docs/screenshots/resident-view.png) | ![Edit Marie's pockets? The app restarts on Marie](docs/screenshots/resident-edit.png) |
-| **Another resident**, read-only. **ZL / ZR** for the next one. | **X: edit them.** The app restarts on that resident. |
+![Bells and Miles panel with the number editor open](docs/screenshots/bells-miles.png)
 
 ### Your own designs on the island flag
 
@@ -90,15 +104,6 @@ Draw a 32×32 design on your phone, open an `.acnh` / `.nhd` file, or scan the Q
 |---|---|
 | ![The Designs panel: designs received on the SD card, the island flag and My Designs](docs/screenshots/designs.png) | <img src="docs/screenshots/design-page.png" width="240" alt="The page served by the console, on a phone: a 32 by 32 editor, the game's colour sliders, Scan a QR code"> |
 
-### Nothing is written until you apply
-
-Every edit stays in memory and is marked in amber. **+** opens the Review: each change as *before » after*. **Apply** writes them all in one go, **Discard** drops them, and quitting asks first.
-
-| | |
-|---|---|
-| ![Bells and Miles panel with the number editor open](docs/screenshots/bells-miles.png) | ![Review screen listing pocket and money changes](docs/screenshots/review.png) |
-| **Bells & Miles.** Wallet, Bank, Nook Miles and House loan, by steps or typed in. | **Review.** The only way to the save goes through this screen. |
-
 ### This week's turnip prices
 
 The game works out the whole week of Stalk Market prices when the week starts and keeps them in the save. The **Turnips** panel reads them: Daisy Mae's price, the twelve Nook's Cranny prices from Monday to Saturday, the week's pattern, a graph, and what the turnips in your pockets are worth now and at the best price still to come. The current half-day is highlighted from the console clock, past ones are grayed out.
@@ -106,6 +111,18 @@ The game works out the whole week of Stalk Market prices when the week starts an
 This panel only reads. It has no action and never writes to the save. If the save is from a past week (you haven't played since Sunday), a banner says so, because the prices shown are last week's.
 
 ![Turnips panel: a large-spike week, Wednesday afternoon highlighted, and 400 turnips in the pockets](docs/screenshots/turnips.png)
+
+### Five loadouts
+
+Five pocket setups saved on the SD card, with a preview. Loading one is a pending change like any other.
+
+![Loadouts panel with a preview of the saved pockets](docs/screenshots/loadouts.png)
+
+### Nothing is written until you apply
+
+Every edit stays in memory and is marked in amber. **+** opens the Review: each change as *before » after*. **Apply** writes them all in one go, **Discard** drops them, and quitting asks first. The only way to the save goes through this screen.
+
+![Review screen listing pocket and money changes](docs/screenshots/review.png)
 
 ### Dangerous actions are hard to trigger
 
@@ -356,7 +373,7 @@ The two `ui_*` scripts need SDL2 and SDL2_ttf (`brew install sdl2 sdl2_ttf`) and
 | `source/pp_update.*`, `source/pp_net.*` | Updates: release check, package, installation and its undo (testable), and the HTTPS client |
 | `source/pp_ui.*`, `source/pp_strings.h` | Panels, dialogs, every on-screen string |
 | `tools/` | Engine check, the scripts that draw the logo, icons and item pictures, and the ones that build `item_stacks.txt` from NHSE and `item_collections.txt` from the community spreadsheet |
-| `docs/design/` | Visual design system, item pictures, HTML mockups |
+| `docs/design/` | Visual design system, item pictures, HTML mockups, the features card of this README (`docs/design/readme/`, rendered by its `render.sh`) |
 | `docs/ux/UX_SPEC.md` | Interaction spec |
 | `docs/engine/AUDIT_ECRITURE.md` | Read-only audit of the save-writing code |
 | `docs/review/BUG_HUNT.md` | Pre-console bug hunt: findings, fixes, remaining risks |
@@ -397,13 +414,14 @@ Pull requests are welcome for the interface, tests and docs. Changes to the save
 
 MIT. See [LICENSE](LICENSE). Copyright cbreezy210 (upstream) and the Power Pockets contributors.
 
-Four shipped data files keep their own license (details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), texts in [`licenses/`](licenses)): `items.txt` and `item_stacks.txt`, item data from NHSE (GPL-3.0), `item_collections.txt`, from Norviah's JSON of the community spreadsheet (MIT), and `font.ttf`, the Varela Round font (SIL OFL 1.1).
+Five shipped data files keep their own license (details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), texts in [`licenses/`](licenses)): `items.txt` and `item_stacks.txt`, item data from NHSE (GPL-3.0), `item_collections.txt`, from Norviah's JSON of the community spreadsheet (MIT), `font.ttf`, the Varela Round font (SIL OFL 1.1), and `jsQR.txt`, the jsQR library (Apache-2.0).
 
 - **cbreezy210** — [ACNH-Save-Editor](https://github.com/cbreezy210/ACNH-Save-Editor), the save engine this project runs on.
 - **kwsch and [NHSE](https://github.com/kwsch/NHSE)** — the ACNH save-format research everything here relies on, the item names table (`items.txt`) and the item kinds and stack limits behind `item_stacks.txt` (GPL-3.0).
 - **The [Animal Crossing: New Horizons data spreadsheet](https://docs.google.com/spreadsheets/d/1mo7myqHry5r_TKvakvIhHbcEAEQpSiNoNQoIS8sMpvM) community and Norviah's [animal-crossing](https://github.com/Norviah/animal-crossing) JSON (MIT)** — the series, themes, styles and tags behind the Catalog collections (`item_collections.txt`).
 - **[The ULTIMATE Catalogue](https://catalogue.ac)** — the lists this app can import, and the color table of its clothing (`catalogue_ac.txt`, `tools/make_catalogue_ac.py`). Not affiliated.
 - **averne and [Turnips](https://github.com/averne/Turnips)** — the turnip prices previewer that inspired the Turnips panel, and the location of the save date. No code was taken from it.
+- **Cosmo Wolfe and [jsQR](https://github.com/cozmo/jsQR)** — the QR code reader of the *Send a design* page (Apache-2.0).
 - **[devkitPro](https://devkitpro.org) / libnx**, **SDL2**, **SDL_ttf**, **stb_image**, **[curl](https://curl.se)** (`licenses/curl.txt`).
 - The portrait in *About* (`author.png`) is not under the MIT license; please replace it in a fork.
 - **Varela Round** font by The Varela Round Project Authors (SIL Open Font License 1.1).

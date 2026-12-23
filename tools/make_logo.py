@@ -101,7 +101,7 @@ def banner():
     big = ImageFont.truetype(str(FONT), 76 * S)
     small = ImageFont.truetype(str(FONT), 26 * S)
     d.text((214 * S, 98 * S), "Power Pockets", font=big, fill=INK, anchor="ls")
-    d.text((218 * S, 146 * S), "Pocket & Bells editor for ACNH", font=small, fill=WOOD, anchor="ls")
+    d.text((218 * S, 146 * S), "Pockets, Bells & designs for ACNH", font=small, fill=WOOD, anchor="ls")
     return im.resize((W, H), Image.LANCZOS)
 
 
