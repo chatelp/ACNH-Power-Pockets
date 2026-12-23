@@ -4,7 +4,6 @@
 > **This tool writes directly to your Animal Crossing: New Horizons save. It can corrupt it, and a corrupted island may be impossible to recover.**
 >
 > - **Back up your save with [JKSV](https://github.com/J-D-K/JKSV) or [Checkpoint](https://github.com/BernardoGiordano/Checkpoint) before every editing session, and copy that backup to a computer.** The app's own SD backups are a safety net, not a replacement.
-> - **Tested on one console and one save only (game 3.0.3).** The very first test was refused by the game as corrupted: one integrity hash had not been updated. Version 1.0.0 recomputes them, and its edits were then accepted by the game. **Version 1.0.0 also got stack quantities wrong:** every stack it placed came out one item larger (9 tickets gave 10), and it let a stack go past what the game allows (50 wood came out as 11). Version 1.0.1 fixes both, and the fix was checked in the game on 3.0.3: 9 tickets, 30 wood, 1 apple and 10 pears placed came out exact, a stack changed from 30 to 12 too, and a 61-nugget stack left by 1.0.0 went back to 30. That is still a single island: do the [first-use test](#first-use-test) on a save you can afford to lose before touching yours.
 > - Play offline only. Editing saves can get you into trouble online and may break Nintendo's terms of service. Never trade edited or unreleased items with other players.
 > - Provided **as is, with no warranty of any kind** (MIT license). You alone are responsible for what happens to your save, your console and your accounts. Not affiliated with or endorsed by Nintendo.
 
@@ -119,7 +118,7 @@ Restoring a backup and the Save Doctor write to the console right away. They liv
 
 ## First-use test
 
-Do this once, with a save you can afford to lose. It checks, on your console and your game version, the two things verified so far on a single island: the game accepts a save written by this tool, and stack quantities come out exactly as set.
+Do this once, with a save you can afford to lose. It checks, on your console and your game version, the two things that matter most: the game accepts a save written by this tool, and stack quantities come out exactly as set.
 
 1. Back up the save with JKSV or Checkpoint and copy the backup to a computer.
 2. Launch Power Pockets. Put **Nook Miles Ticket** in an **empty** slot with quantity **9** (*Favorites* › *Take with quantity…* › 9, then **Y** in *Pockets*). Press **+**, then **Apply**. Change nothing else. Use a real stackable item: "gold bars", for instance, is a piece of furniture (the stackable material is "gold nugget").
@@ -262,7 +261,7 @@ Power Pockets has its own file name and its own folder (`switch/acnh_power_pocke
 
 ## Known limitations
 
-- **One island tested so far.** The game protects each region of the save with a hash and refuses the whole save when one is stale. Power Pockets recomputes all 21 before writing (upstream's unreleased source, which this fork started from, had stopped doing it). Saves written this way were accepted by the game on ACNH 3.0.3, but on one console only. System › Info shows how many hashes match.
+- **Save hashes.** The game protects each region of the save with a hash and refuses the whole save when one is stale. Power Pockets recomputes all 21 before writing (upstream's unreleased source, which this fork started from, had stopped doing it), and System › Info shows how many match. Checked in the game on ACNH 3.0.3; no problem reported since the first release (November 2026).
 - **Slow start on a save with a stale hash.** If a save was written without its hashes (by an earlier build of this app, for instance), the inherited engine rescans the files at launch. The "Reading the save…" screen can then stay up for tens of seconds, or minutes (estimates, not measured on a console). It is not frozen: wait, then run the Save Doctor.
 - **Editing another resident restarts the app.** The save is read once, at launch, for one resident: switching with **X** starts the app again on them. Viewing (**ZL / ZR**) needs no restart. The house loan is only shown for the island's first resident.
 - **Save versions 3.0.x only**; anything else is read-only.

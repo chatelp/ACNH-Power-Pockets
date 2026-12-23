@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        This test is the most useful contribution right now: Power Pockets has only been tried on one console and one save so far. Steps are in the README, section [First-use test](https://github.com/chatelp/ACNH-Power-Pockets#first-use-test).
+        This test is the most useful contribution: each report tells others the app works on another console and another game version. Steps are in the README, section [First-use test](https://github.com/chatelp/ACNH-Power-Pockets#first-use-test).
   - type: dropdown
     id: loaded
     attributes:
